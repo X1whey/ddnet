@@ -32,6 +32,14 @@ void IosDisplayCutoutInsets(SDL_Window *pWindow, int *pLeft, int *pRight)
 	// converts the insets from points to the pixels of the drawable area.
 	UIWindow *pUiWindow = Info.info.uikit.window;
 	UIView *pView = pUiWindow.rootViewController.view;
+
+	// Request a 120 Hz range on ProMotion devices while allowing iOS to scale
+	// down to conserve battery and thermal headroom on other devices or screens.
+	if(@available(iOS 15.0, *))
+	{
+		pView.preferredFrameRateRange = CAFrameRateRangeMake(60.0f, 120.0f, 120.0f);
+	}
+
 	const UIEdgeInsets Insets = pView.safeAreaInsets;
 	const CGFloat Scale = pView.contentScaleFactor;
 
