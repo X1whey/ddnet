@@ -22,6 +22,9 @@
 		<string>${PROJECT_VERSION}</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<!-- Allow app to request 120 Hz on ProMotion iPhones. -->
+		<key>CADisableMinimumFrameDurationOnPhone</key>
+		<true/>
 		<!-- An empty launch screen uses the default background instead of the
 		     legacy scaling mode, which would letterbox the app on newer devices. -->
 		<key>UILaunchScreen</key>
