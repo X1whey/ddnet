@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-26
+    runs-on: macos-latest
 
     env:
       CARGO_HTTP_MULTIPLEXING: false
@@ -53,7 +53,10 @@ jobs:
       - name: Package IPA
         run: |
           mkdir -p artifacts Payload
-          zip -qry artifacts/DDNet-simulator.zip DDNet.app -j build-ios-sim/Debug-iphonesimulator/DDNet.app
+          (
+            cd build-ios-sim/Debug-iphonesimulator
+            zip -qry "$GITHUB_WORKSPACE/artifacts/DDNet-simulator.zip" DDNet.app
+          )
           cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
           zip -qry artifacts/DDNet.ipa Payload
 
