@@ -1,0 +1,35 @@
+workflows:
+  ios-ddnet:
+    name: Build DDNet for iOS
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        CARGO_HTTP_MULTIPLEXING: "false"
+    scripts:
+      - name: Checkout submodules
+        script: |
+          git submodule update --init --recursive
+      - name: Prepare toolchain
+        script: |
+          xcodebuild -version
+          rustup target add aarch64-apple-ios
+          rustup target add aarch64-apple-ios-sim
+      - name: Build iOS simulator app
+        script: |
+          scripts/ios/cmake_ios.sh sim-arm64 DDNet org.ddnet.client Debug build-ios-sim
+      - name: Build iOS device app
+        script: |
+          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+      - name: Package artifacts
+        script: |
+          mkdir -p artifacts Payload
+          (
+            cd build-ios-sim/Debug-iphonesimulator
+            zip -qry "$CM_BUILD_DIR/artifacts/DDNet-simulator.zip" DDNet.app
+          )
+          cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
+          zip -qry artifacts/DDNet.ipa Payload
+    artifacts:
+      - artifacts/*.zip
+      - artifacts/*.ipa
