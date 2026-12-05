@@ -47,6 +47,26 @@ void IosDisplayCutoutInsets(SDL_Window *pWindow, int *pLeft, int *pRight)
 	}
 }
 
+int IosKeyboardViewOffset(SDL_Window *pWindow)
+{
+	SDL_SysWMinfo Info;
+	SDL_VERSION(&Info.version);
+	if(SDL_GetWindowWMInfo(pWindow, &Info) != SDL_TRUE)
+	{
+		return 0;
+	}
+
+	UIView *pView = Info.info.uikit.window.rootViewController.view;
+	const CGFloat Offset = -pView.frame.origin.y;
+	return Offset > 0 ? std::ceil(Offset * pView.contentScaleFactor) : 0;
+}
+
+void IosHapticImpact()
+{
+	static UIImpactFeedbackGenerator *s_pGenerator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+	[s_pGenerator impactOccurred];
+}
+
 const char *InitIos()
 {
 	char *pBasePath = SDL_GetBasePath();
