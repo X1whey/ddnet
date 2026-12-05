@@ -2823,13 +2823,34 @@ void CClient::UpdateDemoIntraTimers()
 
 void CClient::Update()
 {
-	PumpNetwork();
+	static int64_t s_LastReport = time_get();
+	static int64_t s_TotalUpdate = 0, s_MaxUpdate = 0;
+	static int64_t s_TotalNetwork = 0, s_MaxNetwork = 0;
+	static int64_t s_TotalGame = 0, s_MaxGame = 0;
+	static int64_t s_TotalBrowser = 0, s_MaxBrowser = 0;
+	static int64_t s_TotalDiscord = 0, s_MaxDiscord = 0;
+	static int64_t s_TotalSteam = 0, s_MaxSteam = 0;
+	static unsigned s_UpdateCount = 0;
+
+	const int64_t UpdateStart = time_get();
+	auto Measure = [](auto &&Function, int64_t &Total, int64_t &Maximum) {
+		const int64_t Start = time_get();
+		Function();
+		const int64_t Duration = time_get() - Start;
+		Total += Duration;
+		if(Duration > Maximum)
+			Maximum = Duration;
+	};
+
+	Measure([this]() { PumpNetwork(); }, s_TotalNetwork, s_MaxNetwork);
 
 	// update editor/gameclient, before input snapping
-	if(m_EditorActive)
-		m_pEditor->OnUpdate();
-	else
-		GameClient()->OnUpdate();
+	Measure([this]() {
+		if(m_EditorActive)
+			m_pEditor->OnUpdate();
+		else
+			GameClient()->OnUpdate();
+	}, s_TotalGame, s_MaxGame);
 
 	if(State() == IClient::STATE_DEMOPLAYBACK)
 	{
@@ -3107,10 +3128,10 @@ void CClient::Update()
 	}
 
 	// update the server browser
-	m_ServerBrowser.Update();
+	Measure([this]() { m_ServerBrowser.Update(); }, s_TotalBrowser, s_MaxBrowser);
 
-	Discord()->Update();
-	Steam()->Update();
+	Measure([this]() { Discord()->Update(); }, s_TotalDiscord, s_MaxDiscord);
+	Measure([this]() { Steam()->Update(); }, s_TotalSteam, s_MaxSteam);
 	if(Steam()->GetConnectAddress())
 	{
 		HandleConnectAddress(Steam()->GetConnectAddress());
@@ -3125,6 +3146,37 @@ void CClient::Update()
 	}
 
 	m_PredictedTime.UpdateMargin(PredictionMargin() * time_freq() / 1000);
+
+	const int64_t UpdateDuration = time_get() - UpdateStart;
+	s_TotalUpdate += UpdateDuration;
+	if(UpdateDuration > s_MaxUpdate)
+		s_MaxUpdate = UpdateDuration;
+	++s_UpdateCount;
+
+	const int64_t Now = time_get();
+	if(Now - s_LastReport >= time_freq())
+	{
+		const double Scale = 1000000.0 / time_freq();
+		char aBuf[512];
+		str_format(aBuf, sizeof(aBuf),
+			"Update avg/max %.1f/%.1f us | Network %.1f/%.1f | Game %.1f/%.1f | Browser %.1f/%.1f | Discord %.1f/%.1f | Steam %.1f/%.1f",
+			s_TotalUpdate * Scale / s_UpdateCount, s_MaxUpdate * Scale,
+			s_TotalNetwork * Scale / s_UpdateCount, s_MaxNetwork * Scale,
+			s_TotalGame * Scale / s_UpdateCount, s_MaxGame * Scale,
+			s_TotalBrowser * Scale / s_UpdateCount, s_MaxBrowser * Scale,
+			s_TotalDiscord * Scale / s_UpdateCount, s_MaxDiscord * Scale,
+			s_TotalSteam * Scale / s_UpdateCount, s_MaxSteam * Scale);
+		m_pConsole->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "performance", aBuf);
+
+		s_LastReport = Now;
+		s_TotalUpdate = s_MaxUpdate = 0;
+		s_TotalNetwork = s_MaxNetwork = 0;
+		s_TotalGame = s_MaxGame = 0;
+		s_TotalBrowser = s_MaxBrowser = 0;
+		s_TotalDiscord = s_MaxDiscord = 0;
+		s_TotalSteam = s_MaxSteam = 0;
+		s_UpdateCount = 0;
+	}
 }
 
 void CClient::RegisterInterfaces()
