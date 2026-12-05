@@ -709,6 +709,7 @@ public:
 	virtual void GetDisplayCutoutInsets(int &Left, int &Right) = 0;
 	virtual void NotifyWindow() = 0;
 	virtual bool IsScreenKeyboardShown() = 0;
+	virtual int ScreenKeyboardViewOffset() = 0;
 
 	virtual void WindowDestroyNtf(uint32_t WindowId) = 0;
 	virtual void WindowCreateNtf(uint32_t WindowId) = 0;
@@ -1211,6 +1212,7 @@ public:
 	void GotResized(int w, int h, int RefreshRate) override;
 	void UpdateViewport(int X, int Y, int W, int H, bool ByResize) override;
 	bool IsScreenKeyboardShown() override;
+	int ScreenKeyboardViewOffset() override;
 
 	void AddWindowResizeListener(WINDOW_RESIZE_FUNC pFunc) override;
 	void AddWindowPropChangeListener(WINDOW_PROPS_CHANGED_FUNC pFunc) override;
