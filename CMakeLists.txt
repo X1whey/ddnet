@@ -2799,6 +2799,7 @@ if(CLIENT)
     tooltips.h
     ui.cpp
     ui.h
+    ui_gestures.h
     ui_listbox.cpp
     ui_listbox.h
     ui_popups.cpp
