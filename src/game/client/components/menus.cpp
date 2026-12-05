@@ -2379,14 +2379,6 @@ void CMenus::OnWindowResize()
 
 void CMenus::OnRender()
 {
-	// Overlays that are rendered while the menus are closed but still need the floating back button.
-	// Spectator menu and emoticon wheel are left out on purpose: taps there select entries and would double-fire.
-	const auto OverlayNeedsBackButton = [&]() {
-		return GameClient()->m_GameConsole.IsActive() ||
-		       GameClient()->m_Chat.IsActive() ||
-		       GameClient()->m_TouchControls.IsEditingActive();
-	};
-
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		SetActive(true);
 
@@ -2405,16 +2397,6 @@ void CMenus::OnRender()
 		}
 		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		{
-			const bool Overlay = OverlayNeedsBackButton();
-			Ui()->SetBackButtonShown(Overlay);
-			if(Overlay)
-			{
-				Ui()->StartCheck();
-				Ui()->UpdateForOverlay();
-				Ui()->DoBackButton();
-				Ui()->RenderBackButton();
-				Ui()->FinishCheck();
-			}
 			Ui()->ClearHotkeys();
 			return;
 		}
@@ -2425,17 +2407,16 @@ void CMenus::OnRender()
 
 	Ui()->Update();
 
-	const bool ShowBackButton = IsActive() || OverlayNeedsBackButton();
-	Ui()->SetBackButtonShown(ShowBackButton);
-	if(ShowBackButton)
+	if(IsActive())
 		Ui()->DoBackButton();
 
 	Render();
 
-	if(ShowBackButton)
-		Ui()->RenderBackButton();
 	if(IsActive())
+	{
+		Ui()->RenderBackButton();
 		RenderTools()->RenderCursor(Ui()->MousePos(), 24.0f);
+	}
 
 	// render debug information
 	if(g_Config.m_Debug)
