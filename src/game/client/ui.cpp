@@ -186,6 +186,7 @@ void CUi::OnCursorMove(float X, float Y)
 
 void CUi::Update()
 {
+	++m_UpdateCount;
 	const vec2 WindowSize = vec2(Graphics()->WindowWidth(), Graphics()->WindowHeight());
 	const CUIRect *pScreen = Screen();
 
@@ -1775,6 +1776,11 @@ void CUi::DoBackButton()
 	if(!g_Config.m_ClBackButton)
 		return;
 
+	// Handle input only once per UI update, even if called from several places.
+	if(m_BackButtonDoneUpdateCount == m_UpdateCount)
+		return;
+	m_BackButtonDoneUpdateCount = m_UpdateCount;
+
 	MapScreen();
 	const CUIRect *pScreen = Screen();
 	const float Size = pScreen->h * 0.1f;
@@ -1861,6 +1867,31 @@ void CUi::RenderBackButton()
 	DoLabel(&m_BackButtonRect, FontIcon::CHEVRON_LEFT, m_BackButtonRect.w * 0.5f, TEXTALIGN_MC);
 	TextRender()->SetRenderFlags(0);
 	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+}
+
+void CUi::UpdateForOverlay()
+{
+	// Chat and console own the active CLineInput. Update() deactivates it when the last active UI item
+	// is a different one (e.g. the back button), so forget the last active item first.
+	m_pLastActiveItem = nullptr;
+	Update();
+}
+
+void CUi::RenderBackButtonOverlay()
+{
+	if(m_BackButtonShown)
+		RenderBackButton();
+}
+
+bool CUi::IsBackButtonTouch(vec2 NormalizedPosition, bool Primary)
+{
+	if(!g_Config.m_ClBackButton || !m_BackButtonShown)
+		return false;
+	// A finger that started on the button keeps controlling it while it is dragged around.
+	if(Primary && m_BackButtonOp != EBackButtonOp::NONE)
+		return true;
+	const CUIRect *pScreen = Screen();
+	return m_BackButtonRect.Inside(NormalizedPosition * vec2(pScreen->w, pScreen->h));
 }
 
 void CUi::DoToolTip(const void *pId, const CUIRect *pNearRect, const char *pText, float WidthHint) const
