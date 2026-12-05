@@ -811,11 +811,88 @@ bool CTouchControls::OnTouchState(std::vector<IInput::CTouchFingerState> &vTouch
 	}
 
 	if(m_EditingActive)
-		UpdateButtonsEditor(vTouchFingerStates);
-	else
-		UpdateButtonsGame(vTouchFingerStates);
+	{
+		// Keep the floating back button usable while editing: its fingers are neither passed to the editor nor consumed.
+		std::vector<IInput::CTouchFingerState> vEditorFingers;
+		std::vector<IInput::CTouchFingerState> vBackButtonFingers;
+		std::vector<IInput::CTouchFinger> vSeenFingers;
+		std::vector<IInput::CTouchFinger> vSwipeFingers;
+		for(size_t i = 0; i < vTouchFingerStates.size(); ++i)
+		{
+			const IInput::CTouchFingerState &State = vTouchFingerStates[i];
+			const bool Seen = std::find(m_vEditorSeenFingers.begin(), m_vEditorSeenFingers.end(), State.m_Finger) != m_vEditorSeenFingers.end();
+			bool Swipe = std::find(m_vEditorSwipeFingers.begin(), m_vEditorSwipeFingers.end(), State.m_Finger) != m_vEditorSwipeFingers.end();
+			if(!Seen && g_Config.m_ClSwipeBack && State.m_Position.x <= CTouchGestures::EDGE_WIDTH && !IsEditorButtonAt(State.m_Position))
+				Swipe = true;
+			vSeenFingers.push_back(State.m_Finger);
+			if(Swipe)
+				vSwipeFingers.push_back(State.m_Finger);
+			else
+				(Ui()->IsBackButtonTouch(State.m_Position, i == 0) ? vBackButtonFingers : vEditorFingers).push_back(State);
+		}
+		m_vEditorSeenFingers = std::move(vSeenFingers);
+		m_vEditorSwipeFingers = std::move(vSwipeFingers);
+		UpdateButtonsEditor(vEditorFingers);
+		vTouchFingerStates = std::move(vBackButtonFingers);
+		return true;
+	}
+	UpdatePinchZoom(vTouchFingerStates);
+	UpdateButtonsGame(vTouchFingerStates);
 	vTouchFingerStates.clear();
 	return true;
+}
+
+bool CTouchControls::IsEditorButtonAt(vec2 NormalizedPosition) const
+{
+	const vec2 Position = NormalizedPosition * CalculateScreenSize();
+	return std::any_of(m_vTouchButtons.begin(), m_vTouchButtons.end(), [&](const CTouchButton &Button) {
+		return Button.IsVisible() && Button.IsInside(Position);
+	});
+}
+
+void CTouchControls::UpdatePinchZoom(const std::vector<IInput::CTouchFingerState> &vTouchFingerStates)
+{
+	if(!g_Config.m_ClPinchZoom || !GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Camera.ZoomAllowed())
+	{
+		m_vPinchFingers.clear();
+		return;
+	}
+
+	// Only fingers which do not use a button take part in the gesture.
+	const vec2 ScreenSize = CalculateScreenSize();
+	std::vector<IInput::CTouchFingerState> vFreeFingers;
+	for(const IInput::CTouchFingerState &State : vTouchFingerStates)
+	{
+		const bool UsesButton = std::any_of(m_vTouchButtons.begin(), m_vTouchButtons.end(), [&](const CTouchButton &Button) {
+			return Button.m_pBehavior->IsActive(State.m_Finger) || (Button.IsVisible() && Button.IsInside(State.m_Position * ScreenSize));
+		});
+		if(!UsesButton)
+			vFreeFingers.push_back(State);
+	}
+
+	if(vFreeFingers.size() < 2)
+	{
+		m_vPinchFingers.clear();
+		return;
+	}
+
+	const std::vector<IInput::CTouchFinger> vFingers = {vFreeFingers[0].m_Finger, vFreeFingers[1].m_Finger};
+	const float PinchDistance = distance(vFreeFingers[0].m_Position * ScreenSize, vFreeFingers[1].m_Position * ScreenSize);
+	// Fingers very close to each other would zoom in huge steps.
+	const float MinimumDistance = ScreenSize.y * 0.05f;
+	if(m_vPinchFingers == vFingers && PinchDistance > MinimumDistance && m_PinchDistance > MinimumDistance && PinchDistance != m_PinchDistance)
+	{
+		GameClient()->m_Camera.ScaleZoom(m_PinchDistance / PinchDistance);
+	}
+	m_vPinchFingers = vFingers;
+	m_PinchDistance = PinchDistance;
+
+	// Both fingers stay unusable for panning until they are released, so the view does not jump.
+	for(const IInput::CTouchFinger &Finger : vFingers)
+	{
+		if(std::find(m_vStaleFingers.begin(), m_vStaleFingers.end(), Finger) == m_vStaleFingers.end())
+			m_vStaleFingers.push_back(Finger);
+	}
 }
 
 void CTouchControls::OnRender()
@@ -837,6 +914,7 @@ void CTouchControls::OnRender()
 	if(m_EditingActive)
 	{
 		RenderButtonsEditor();
+		Ui()->RenderBackButtonOverlay();
 		return;
 	}
 	// If not editing, deselect it.

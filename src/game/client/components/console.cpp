@@ -1283,12 +1283,20 @@ void CGameConsole::OnRender()
 			}
 		};
 		bool ButtonReleased = false;
+		// Touches on the floating back button or of a gesture must not select text or close the console.
+		const bool PointerCaptured = Ui()->PointerCaptured();
+		if(PointerCaptured)
+		{
+			pConsole->m_MouseIsPress = false;
+			m_TouchState.m_PrimaryPressed = false;
+			m_TouchState.m_ScrollAmount = vec2(0.0f, 0.0f);
+		}
 		if(!pConsole->m_MouseIsPress)
 		{
 			// Keep the text selection suppressed until the frame after the buttons were released.
 			m_ButtonPressed = false;
 		}
-		if(!pConsole->m_MouseIsPress && (m_TouchState.m_PrimaryPressed || Input()->NativeMousePressed(1)))
+		if(!PointerCaptured && !pConsole->m_MouseIsPress && (m_TouchState.m_PrimaryPressed || Input()->NativeMousePressed(1)))
 		{
 			pConsole->m_MouseIsPress = true;
 			pConsole->m_MousePress = GetMousePosition();
@@ -1652,6 +1660,9 @@ void CGameConsole::OnRender()
 		str_copy(aBuf, "v" GAME_VERSION " on " CONF_PLATFORM_STRING " " CONF_ARCH_STRING);
 		TextRender()->Text(ButtonBar.x + ButtonBar.w - TextRender()->TextWidth(FONT_SIZE, aBuf) - 10.0f, FONT_SIZE / 2.f, FONT_SIZE, aBuf);
 	}
+
+	// The console is rendered after the menus, so draw the floating back button again on top of it.
+	Ui()->RenderBackButtonOverlay();
 }
 
 void CGameConsole::OnMessage(int MsgType, void *pRawMsg)
