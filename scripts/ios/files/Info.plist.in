@@ -66,5 +66,8 @@
 			<integer>1</integer>
 			<integer>2</integer>
 		</array>
+		<!-- Allow ProMotion iPhones to run the app above 60 Hz -->
+		<key>CADisableMinimumFrameDurationOnPhone</key>
+		<true/>
 	</dict>
 </plist>
