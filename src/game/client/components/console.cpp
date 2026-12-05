@@ -1652,6 +1652,9 @@ void CGameConsole::OnRender()
 		str_copy(aBuf, "v" GAME_VERSION " on " CONF_PLATFORM_STRING " " CONF_ARCH_STRING);
 		TextRender()->Text(ButtonBar.x + ButtonBar.w - TextRender()->TextWidth(FONT_SIZE, aBuf) - 10.0f, FONT_SIZE / 2.f, FONT_SIZE, aBuf);
 	}
+
+	// The console is rendered after the menus, so draw the floating back button again on top of it.
+	Ui()->RenderBackButtonOverlay();
 }
 
 void CGameConsole::OnMessage(int MsgType, void *pRawMsg)

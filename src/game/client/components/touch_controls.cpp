@@ -811,9 +811,20 @@ bool CTouchControls::OnTouchState(std::vector<IInput::CTouchFingerState> &vTouch
 	}
 
 	if(m_EditingActive)
-		UpdateButtonsEditor(vTouchFingerStates);
-	else
-		UpdateButtonsGame(vTouchFingerStates);
+	{
+		// Keep the floating back button usable while editing: its fingers are neither passed to the editor nor consumed.
+		std::vector<IInput::CTouchFingerState> vEditorFingers;
+		std::vector<IInput::CTouchFingerState> vBackButtonFingers;
+		for(size_t i = 0; i < vTouchFingerStates.size(); ++i)
+		{
+			const IInput::CTouchFingerState &State = vTouchFingerStates[i];
+			(Ui()->IsBackButtonTouch(State.m_Position, i == 0) ? vBackButtonFingers : vEditorFingers).push_back(State);
+		}
+		UpdateButtonsEditor(vEditorFingers);
+		vTouchFingerStates = std::move(vBackButtonFingers);
+		return true;
+	}
+	UpdateButtonsGame(vTouchFingerStates);
 	vTouchFingerStates.clear();
 	return true;
 }
@@ -837,6 +848,7 @@ void CTouchControls::OnRender()
 	if(m_EditingActive)
 	{
 		RenderButtonsEditor();
+		Ui()->RenderBackButtonOverlay();
 		return;
 	}
 	// If not editing, deselect it.
