@@ -1,6 +1,9 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "controls.h"
+#include <game/gamecore.h>
+#include <game/client/ai_avoid.h>
+#include <ios/ios_ai.h>
 
 #include <base/dbg.h>
 #include <base/mem.h>
@@ -354,6 +357,23 @@ int CControls::SnapInput(int *pData)
 			pDummyInput->m_Hook = g_Config.m_ClDummyHook;
 			m_aInputData[!g_Config.m_ClDummy] = *pDummyInput;
 		}
+
+#if defined(CONF_PLATFORM_IOS)
+		if(IosAiMainAvoidFreeze())
+		{
+			const int MainId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
+			if(MainId >= 0 && MainId < MAX_CLIENTS && GameClient()->m_aClients[MainId].m_Active && !GameClient()->m_aClients[MainId].m_DeepFrozen && !GameClient()->m_aClients[MainId].m_LiveFrozen)
+			{
+				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
+				const CCollision *pCol = GameClient()->Collision();
+				if(AiNearFreeze(pCol, Core.m_Pos))
+				{
+					static bool s_MainJumpToggle = false;
+					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle);
+				}
+			}
+		}
+#endif
 
 		// stress testing
 		if(g_Config.m_DbgStress)

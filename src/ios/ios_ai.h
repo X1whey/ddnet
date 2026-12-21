@@ -18,6 +18,12 @@ void IosAiProcessCommands(void (*pExec)(const char *pCmd, void *pUser), void *pU
 /** Returns non-zero when the dummy auto freeze avoidance is enabled. */
 int IosAiDummyAvoidFreeze(void);
 
+/** Returns non-zero when the main tee auto freeze avoidance is enabled. */
+int IosAiMainAvoidFreeze(void);
+
+/** Returns non-zero when instant local commands without AI are enabled. */
+int IosAiFastCommands(void);
+
 #ifdef __cplusplus
 }
 #endif

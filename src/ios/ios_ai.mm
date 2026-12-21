@@ -42,6 +42,8 @@ static NSString *const kDefFabX = @"ai.fabx";
 static NSString *const kDefFabY = @"ai.faby";
 static NSString *const kDefFreeOnly = @"ai.freeonly";
 static NSString *const kDefAvoidFreeze = @"ai.avoidfreeze";
+static NSString *const kDefMainAvoidFreeze = @"ai.avoidfreeze.main";
+static NSString *const kDefFastCommands = @"ai.fastcommands";
 
 static NSArray *AiProviders(void)
 {
@@ -108,7 +110,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -457,7 +459,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 - (void)sendUserText:(NSString *)pText
 {
 	[self appendChatLine:[NSString stringWithFormat:@"Ты: %@", pText]];
-	if([self tryLocalCommand:pText])
+	if(IosAiFastCommands() && [self tryLocalCommand:pText])
 		return;
 	[self.messages addObject:@{@"role": @"user", @"content": pText}];
 	[self askAi];
@@ -944,7 +946,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)pTable
 {
-	return 5;
+	return 6;
 }
 
 - (NSInteger)tableView:(UITableView *)pTable numberOfRowsInSection:(NSInteger)section
@@ -957,7 +959,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return 2;
 	if(section == 3)
 		return 2;
-	return 2;
+	if(section == 4)
+		return 1;
+	return 3;
 }
 
 - (NSString *)tableView:(UITableView *)pTable titleForHeaderInSection:(NSInteger)section
@@ -970,7 +974,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return @"Ключ и адрес API";
 	if(section == 3)
 		return @"Голос";
-	return @"Список моделей";
+	if(section == 4)
+		return @"Список моделей";
+	return @"Клиент";
 }
 
 - (UITableViewCell *)makeCell:(NSString *)pId
@@ -1067,7 +1073,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		}
 		return pCell;
 	}
-	if(pIdx.row == 0)
+	if(pIdx.section == 4)
 	{
 		UITableViewCell *pCell = [self makeCell:@"freeonly"];
 		pCell.textLabel.text = @"Только бесплатные модели";
@@ -1078,12 +1084,27 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		pCell.accessoryView = pSw;
 		return pCell;
 	}
-	UITableViewCell *pCell = [self makeCell:@"avoidfreeze"];
-	pCell.textLabel.text = @"Дамми сам уходит от фриза";
+	UITableViewCell *pCell = [self makeCell:@"client"];
 	UISwitch *pSw = [[UISwitch alloc] init];
-	pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze];
 	pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
-	[pSw addTarget:self action:@selector(onAvoidFreezeSwitch:) forControlEvents:UIControlEventValueChanged];
+	if(pIdx.row == 0)
+	{
+		pCell.textLabel.text = @"Быстрые команды без ИИ";
+		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefFastCommands];
+		[pSw addTarget:self action:@selector(onFastCommandsSwitch:) forControlEvents:UIControlEventValueChanged];
+	}
+	else if(pIdx.row == 1)
+	{
+		pCell.textLabel.text = @"Дамми сам уходит от фриза";
+		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze];
+		[pSw addTarget:self action:@selector(onAvoidFreezeSwitch:) forControlEvents:UIControlEventValueChanged];
+	}
+	else
+	{
+		pCell.textLabel.text = @"Основная тишка сама уходит от фриза";
+		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefMainAvoidFreeze];
+		[pSw addTarget:self action:@selector(onMainAvoidFreezeSwitch:) forControlEvents:UIControlEventValueChanged];
+	}
 	pCell.accessoryView = pSw;
 	return pCell;
 }
@@ -1091,6 +1112,16 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 - (void)onAvoidFreezeSwitch:(UISwitch *)pSw
 {
 	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefAvoidFreeze];
+}
+
+- (void)onMainAvoidFreezeSwitch:(UISwitch *)pSw
+{
+	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefMainAvoidFreeze];
+}
+
+- (void)onFastCommandsSwitch:(UISwitch *)pSw
+{
+	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefFastCommands];
 }
 
 - (void)onFreeOnlySwitch:(UISwitch *)pSw
@@ -1262,6 +1293,16 @@ static AiOverlay *gAiOverlay = nil;
 extern "C" int IosAiDummyAvoidFreeze(void)
 {
 	return [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze] ? 1 : 0;
+}
+
+extern "C" int IosAiMainAvoidFreeze(void)
+{
+	return [[NSUserDefaults standardUserDefaults] boolForKey:kDefMainAvoidFreeze] ? 1 : 0;
+}
+
+extern "C" int IosAiFastCommands(void)
+{
+	return [[NSUserDefaults standardUserDefaults] boolForKey:kDefFastCommands] ? 1 : 0;
 }
 
 static void AiInstallOnMain(UIWindow *pWindow)
