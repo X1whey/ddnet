@@ -1,0 +1,24 @@
+#ifndef IOS_IOS_AI_H
+#define IOS_IOS_AI_H
+
+#include <base/detect.h>
+
+#if defined(CONF_PLATFORM_IOS)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** Attaches the floating AI assistant overlay to the given UIWindow. Safe to call repeatedly. */
+void IosAiAttach(void *pWindow);
+
+/** Executes all queued AI console commands by calling pExec for each of them. Call from the game thread. */
+void IosAiProcessCommands(void (*pExec)(const char *pCmd, void *pUser), void *pUser);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // CONF_PLATFORM_IOS
+
+#endif // IOS_IOS_AI_H
