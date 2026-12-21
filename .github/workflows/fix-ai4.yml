@@ -1,0 +1,28 @@
+name: Fix AI overlay 4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797888275.369e87db241c0eeb/wEA3kwnTBZDv/ios_ai.mm" -o src/ios/ios_ai.mm
+          echo "8a544e43aeb08d30e15b443ba8c3d7acab5c0564b10c0a14ec8212ede6ad92e2  src/ios/ios_ai.mm" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm
+          git commit -m "fix(ai): remove stray dash before settings section three"
+          git rm -f .github/workflows/fix-ai4.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
