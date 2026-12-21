@@ -537,6 +537,44 @@ void CGameClient::OnDummySwap()
 	m_IsDummySwapping = 1;
 }
 
+#if defined(CONF_PLATFORM_IOS)
+static bool AiIsFreezeAt(const CCollision *pCol, vec2 Pos)
+{
+	const int Index = pCol->GetPureMapIndex(Pos.x, Pos.y);
+	const int Tile = pCol->GetTileIndex(Index);
+	const int Front = pCol->GetFrontTileIndex(Index);
+	auto IsFreeze = [](int T) { return T == TILE_FREEZE || T == TILE_DFREEZE || T == TILE_LFREEZE; };
+	return IsFreeze(Tile) || IsFreeze(Front);
+}
+
+static int AiFreezePenalty(const CCollision *pCol, vec2 Pos, vec2 Vel, int Dir, bool Jump)
+{
+	vec2 P = Pos;
+	vec2 V = Vel;
+	int Penalty = 0;
+	for(int i = 0; i < 24; i++)
+	{
+		const float Target = Dir * 10.0f;
+		if(V.x < Target)
+			V.x = std::min(V.x + 1.3f, Target);
+		else if(V.x > Target)
+			V.x = std::max(V.x - 1.3f, Target);
+		if(Jump && i == 0)
+			V.y = -10.0f;
+		V.y += 0.5f;
+		if(V.y > 12.0f)
+			V.y = 12.0f;
+		P += V;
+		bool bHit = AiIsFreezeAt(pCol, P) || AiIsFreezeAt(pCol, P + vec2(0.0f, -9.0f)) || AiIsFreezeAt(pCol, P + vec2(0.0f, 9.0f)) || AiIsFreezeAt(pCol, P + vec2(-7.0f, 0.0f)) || AiIsFreezeAt(pCol, P + vec2(7.0f, 0.0f));
+		if(bHit)
+			Penalty += (24 - i);
+		if(Penalty > 100000)
+			break;
+	}
+	return Penalty;
+}
+#endif
+
 int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 {
 	if(!Dummy)
@@ -555,6 +593,65 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			m_DummyInput.m_Fire = (m_HammerInput.m_Fire + 1) & ~1;
 			m_DummyFire = 0;
 		}
+
+#if defined(CONF_PLATFORM_IOS)
+		if(IosAiDummyAvoidFreeze())
+		{
+			const int DummyId = m_aLocalIds[!g_Config.m_ClDummy];
+			if(DummyId >= 0 && DummyId < MAX_CLIENTS && m_aClients[DummyId].m_Active && !m_aClients[DummyId].m_DeepFrozen && !m_aClients[DummyId].m_LiveFrozen)
+			{
+				const CCharacterCore &Core = m_aClients[DummyId].m_Predicted;
+				const CCollision *pCol = Collision();
+				const vec2 Pos = Core.m_Pos;
+				const vec2 Vel = Core.m_Vel;
+				bool bNear = false;
+				for(int dy = -2; dy <= 2 && !bNear; dy++)
+				{
+					for(int dx = -3; dx <= 3 && !bNear; dx++)
+					{
+						if(AiIsFreezeAt(pCol, Pos + vec2(dx * 16.0f, dy * 16.0f)))
+							bNear = true;
+					}
+				}
+				if(bNear)
+				{
+					static const int s_aDirs[7] = {0, 0, -1, 1, -1, 1, 0};
+					static const bool s_aJump[7] = {false, true, false, false, true, true, false};
+					const bool bCurJump = (m_DummyInput.m_Jump & 1) != 0;
+					int BestPenalty = AiFreezePenalty(pCol, Pos, Vel, m_DummyInput.m_Direction, bCurJump);
+					int BestDir = m_DummyInput.m_Direction;
+					bool bBestJump = bCurJump;
+					bool bChanged = false;
+					for(int c = 0; c < 7; c++)
+					{
+						const int Pen = AiFreezePenalty(pCol, Pos, Vel, s_aDirs[c], s_aJump[c]);
+						if(Pen < BestPenalty)
+						{
+							BestPenalty = Pen;
+							BestDir = s_aDirs[c];
+							bBestJump = s_aJump[c];
+							bChanged = true;
+						}
+					}
+					if(bChanged)
+					{
+						m_DummyInput.m_Direction = BestDir;
+						static bool s_JumpToggle = false;
+						if(bBestJump)
+						{
+							s_JumpToggle = !s_JumpToggle;
+							m_DummyInput.m_Jump = s_JumpToggle ? 1 : 0;
+						}
+						else
+						{
+							s_JumpToggle = false;
+							m_DummyInput.m_Jump = 0;
+						}
+					}
+				}
+			}
+		}
+#endif
 
 		if(!Force && (!m_DummyInput.m_Direction && !m_DummyInput.m_Jump && !m_DummyInput.m_Hook))
 		{
@@ -3913,13 +4010,11 @@ void CGameClient::DetectStrongHook()
 			ToChar.Init(&World, Collision(), &m_Teams);
 			World.m_apCharacters[ToPlayer] = &ToChar;
 			ToChar.Read(&m_Snap.m_aCharacters[ToPlayer].m_Prev);
-			ToChar.m_Id = ToPlayer;
 
 			CCharacterCore FromChar = pFromCharWorld->GetCore();
 			FromChar.Init(&World, Collision(), &m_Teams);
 			World.m_apCharacters[FromPlayer] = &FromChar;
 			FromChar.Read(&m_Snap.m_aCharacters[FromPlayer].m_Prev);
-			FromChar.m_Id = FromPlayer;
 
 			for(int Tick = Client()->PrevGameTick(g_Config.m_ClDummy); Tick < Client()->GameTick(g_Config.m_ClDummy); Tick++)
 			{

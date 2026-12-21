@@ -15,6 +15,9 @@ void IosAiAttach(void *pWindow);
 /** Executes all queued AI console commands by calling pExec for each of them. Call from the game thread. */
 void IosAiProcessCommands(void (*pExec)(const char *pCmd, void *pUser), void *pUser);
 
+/** Returns non-zero when the dummy auto freeze avoidance is enabled. */
+int IosAiDummyAvoidFreeze(void);
+
 #ifdef __cplusplus
 }
 #endif

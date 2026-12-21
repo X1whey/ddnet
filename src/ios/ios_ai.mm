@@ -41,6 +41,7 @@ static NSString *const kDefVoice = @"ai.voice";
 static NSString *const kDefFabX = @"ai.fabx";
 static NSString *const kDefFabY = @"ai.faby";
 static NSString *const kDefFreeOnly = @"ai.freeonly";
+static NSString *const kDefAvoidFreeze = @"ai.avoidfreeze";
 
 static NSArray *AiProviders(void)
 {
@@ -107,7 +108,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -956,7 +957,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return 2;
 	if(section == 3)
 		return 2;
-	return 1;
+	return 2;
 }
 
 - (NSString *)tableView:(UITableView *)pTable titleForHeaderInSection:(NSInteger)section
@@ -1066,14 +1067,30 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		}
 		return pCell;
 	}
-	UITableViewCell *pCell = [self makeCell:@"freeonly"];
-	pCell.textLabel.text = @"Только бесплатные модели";
+	if(pIdx.row == 0)
+	{
+		UITableViewCell *pCell = [self makeCell:@"freeonly"];
+		pCell.textLabel.text = @"Только бесплатные модели";
+		UISwitch *pSw = [[UISwitch alloc] init];
+		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefFreeOnly];
+		pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+		[pSw addTarget:self action:@selector(onFreeOnlySwitch:) forControlEvents:UIControlEventValueChanged];
+		pCell.accessoryView = pSw;
+		return pCell;
+	}
+	UITableViewCell *pCell = [self makeCell:@"avoidfreeze"];
+	pCell.textLabel.text = @"Дамми сам уходит от фриза";
 	UISwitch *pSw = [[UISwitch alloc] init];
-	pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefFreeOnly];
+	pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze];
 	pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
-	[pSw addTarget:self action:@selector(onFreeOnlySwitch:) forControlEvents:UIControlEventValueChanged];
+	[pSw addTarget:self action:@selector(onAvoidFreezeSwitch:) forControlEvents:UIControlEventValueChanged];
 	pCell.accessoryView = pSw;
 	return pCell;
+}
+
+- (void)onAvoidFreezeSwitch:(UISwitch *)pSw
+{
+	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefAvoidFreeze];
 }
 
 - (void)onFreeOnlySwitch:(UISwitch *)pSw
@@ -1241,6 +1258,11 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 // ---------------------------------------------------------------------------
 
 static AiOverlay *gAiOverlay = nil;
+
+extern "C" int IosAiDummyAvoidFreeze(void)
+{
+	return [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze] ? 1 : 0;
+}
 
 static void AiInstallOnMain(UIWindow *pWindow)
 {
