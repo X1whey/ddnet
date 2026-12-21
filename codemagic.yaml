@@ -14,15 +14,20 @@ workflows:
           set -e
           git submodule update --init --recursive
           if ! command -v cmake >/dev/null 2>&1; then brew install cmake; fi
-          if ! command -v cargo >/dev/null 2>&1; then brew install rustup-init || brew install rust; fi
-          if command -v rustup >/dev/null 2>&1; then
-            rustup target add aarch64-apple-ios || true
+          if [ ! -x "$HOME/.cargo/bin/cargo" ]; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
           fi
+          . "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios
+          rustup target add aarch64-apple-ios-sim
+          export PATH="$HOME/.cargo/bin:$PATH"
           xcodebuild -version
           cmake --version
+          cargo --version
       - name: Build device app
         script: |
           set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
           scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
       - name: Package IPA
         script: |
