@@ -1,0 +1,30 @@
+name: Fix AI menu and avoid
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797896753.f1c8b13912b97787/wJA4k6HOPli2/ios_ai.mm" -o src/ios/ios_ai.mm
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797896753.d76a2222fff8e3e1/wwAFkUHNPGRW/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "385e805b8e9bc3b8067c943a0f358043d38ea371daae80983ec95fdfdb851955  src/ios/ios_ai.mm" | sha256sum -c -
+          echo "d614b1543c0356be87a89ead8fccc44744fc50e1283ef74571730a0de44cef14  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm src/game/client/ai_avoid.h
+          git commit -m "fix(ios): plain key field with paste, menu keyboard layout, real freeze avoidance"
+          git rm -f .github/workflows/fix-ui-avoid.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
