@@ -1056,7 +1056,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 			[self addFieldToCell:pCell tag:102 placeholder:@"Адрес API" secure:NO value:[self baseUrlForProvider:pProvider]];
 		return pCell;
 	}
--	if(pIdx.section == 3)
+	if(pIdx.section == 3)
 	{
 		UITableViewCell *pCell = [self makeCell:@"voice"];
 		if(pIdx.row == 0)
