@@ -52,6 +52,10 @@
 #include <base/time.h>
 #include <base/vmath.h>
 
+#if defined(CONF_PLATFORM_IOS)
+#include <ios/ios_ai.h>
+#endif
+
 #include <engine/client/checksum.h>
 #include <engine/client/enums.h>
 #include <engine/demo.h>
@@ -453,6 +457,11 @@ void CGameClient::OnInit()
 
 void CGameClient::OnUpdate()
 {
+#if defined(CONF_PLATFORM_IOS)
+	IosAiProcessCommands([](const char *pCmd, void *pUser) {
+		static_cast<CGameClient *>(pUser)->Console()->ExecuteLine(pCmd, IConsole::CLIENT_ID_GAME);
+	}, this);
+#endif
 	HandleLanguageChanged();
 
 	CUIElementBase::Init(Ui()); // update static pointer because game and editor use separate UI

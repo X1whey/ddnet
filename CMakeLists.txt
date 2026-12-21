@@ -849,10 +849,13 @@ elseif(TARGET_OS STREQUAL "ios")
   # CoreFoundation for os_locale_str, Security and SystemConfiguration for curl.
   find_library(COREFOUNDATION CoreFoundation)
   find_library(SECURITY Security)
+  find_library(SPEECH Speech)
   find_library(SYSTEMCONFIGURATION SystemConfiguration)
   set(PLATFORM_CLIENT
+    src/ios/ios_ai.mm
     src/ios/ios_main.mm
   )
+  set_source_files_properties(src/ios/ios_ai.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
   set(PLATFORM_CLIENT_LIBS
     # tidy-alphabetical-start
     ${AUDIOTOOLBOX}
@@ -868,6 +871,7 @@ elseif(TARGET_OS STREQUAL "ios")
     ${OPENGLES}
     ${QUARTZCORE}
     ${SECURITY}
+    ${SPEECH}
     ${SYSTEMCONFIGURATION}
     ${UIKIT}
     # tidy-alphabetical-end

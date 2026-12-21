@@ -1,0 +1,1144 @@
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+#import <Speech/Speech.h>
+#import <AVFoundation/AVFoundation.h>
+#include "ios_ai.h"
+
+#include <mutex>
+#include <string>
+#include <vector>
+
+static std::mutex gCmdMutex;
+static std::vector<std::string> gPendingCommands;
+
+static void AiEnqueueCommand(NSString *pCmd)
+{
+	if(pCmd == nil || pCmd.length == 0)
+		return;
+	std::lock_guard<std::mutex> Lock(gCmdMutex);
+	gPendingCommands.push_back(std::string(pCmd.UTF8String));
+}
+
+extern "C" void IosAiProcessCommands(void (*pExec)(const char *pCmd, void *pUser), void *pUser)
+{
+	std::vector<std::string> vCommands;
+	{
+		std::lock_guard<std::mutex> Lock(gCmdMutex);
+		if(gPendingCommands.empty())
+			return;
+		vCommands.swap(gPendingCommands);
+	}
+	for(auto &Cmd : vCommands)
+		pExec(Cmd.c_str(), pUser);
+}
+
+// ---------------------------------------------------------------------------
+// Provider definitions (OpenAI-compatible endpoints)
+// ---------------------------------------------------------------------------
+
+static NSString *const kDefProvider = @"ai.provider";
+static NSString *const kDefVoice = @"ai.voice";
+static NSString *const kDefFabX = @"ai.fabx";
+static NSString *const kDefFabY = @"ai.faby";
+
+static NSArray *AiProviders(void)
+{
+	return @[
+		@{@"name": @"OpenRouter", @"base": @"https://openrouter.ai/api/v1", @"needsKey": @NO, @"freeOnly": @YES},
+		@{@"name": @"Groq", @"base": @"https://api.groq.com/openai/v1", @"needsKey": @YES, @"freeOnly": @NO},
+		@{@"name": @"Cerebras", @"base": @"https://api.cerebras.ai/v1", @"needsKey": @YES, @"freeOnly": @NO},
+		@{@"name": @"Google Gemini", @"base": @"https://generativelanguage.googleapis.com/v1beta/openai", @"needsKey": @YES, @"freeOnly": @NO},
+		@{@"name": @"Mistral", @"base": @"https://api.mistral.ai/v1", @"needsKey": @YES, @"freeOnly": @NO},
+		@{@"name": @"DeepSeek", @"base": @"https://api.deepseek.com/v1", @"needsKey": @YES, @"freeOnly": @NO},
+		@{@"name": @"Custom", @"base": @"", @"needsKey": @NO, @"freeOnly": @NO},
+	];
+}
+
+static NSDictionary *AiProviderNamed(NSString *pName)
+{
+	for(NSDictionary *p in AiProviders())
+		if([p[@"name"] isEqualToString:pName])
+			return p;
+	return AiProviders().firstObject;
+}
+
+static NSString *AiProviderDefaultBase(NSString *pName)
+{
+	return AiProviderNamed(pName)[@"base"];
+}
+
+@interface AiOverlay : UIView <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, SFSpeechRecognizerDelegate>
+@property(nonatomic, weak) UIWindow *aiWindow;
+@property(nonatomic, strong) UIButton *fab;
+@property(nonatomic, assign) BOOL fabPlaced;
+
+@property(nonatomic, strong) UIView *panel;
+@property(nonatomic, strong) UISegmentedControl *tabs;
+@property(nonatomic, strong) UIView *chatPage;
+@property(nonatomic, strong) UIView *settingsPage;
+@property(nonatomic, strong) UITextView *chatLog;
+@property(nonatomic, strong) UITextField *inputField;
+@property(nonatomic, strong) UIButton *micBtn;
+@property(nonatomic, strong) UITableView *settingsTable;
+
+@property(nonatomic, strong) NSMutableArray *messages;
+@property(nonatomic, strong) NSArray *modelIds;
+@property(nonatomic, strong) NSString *modelStatus;
+@property(nonatomic, assign) BOOL loadingModels;
+@property(nonatomic, strong) NSMutableDictionary *modelsCache;
+
+@property(nonatomic, strong) SFSpeechRecognizer *recognizer;
+@property(nonatomic, strong) AVAudioEngine *audioEngine;
+@property(nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *speechRequest;
+@property(nonatomic, strong) SFSpeechRecognitionTask *speechTask;
+@property(nonatomic, assign) BOOL listening;
+@property(nonatomic, strong) AVSpeechSynthesizer *speaker;
+@property(nonatomic, assign) CGFloat keyboardShift;
+@end
+
+@implementation AiOverlay
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+	self = [super initWithFrame:frame];
+	if(self == nil)
+		return nil;
+	self.backgroundColor = [UIColor clearColor];
+	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	self.messages = [NSMutableArray array];
+	self.modelsCache = [NSMutableDictionary dictionary];
+	self.modelIds = @[];
+	self.modelStatus = @"";
+	self.keyboardShift = 0.0;
+	self.speaker = [[AVSpeechSynthesizer alloc] init];
+	[self buildFab];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onKeyboard:) name:UIKeyboardWillShowNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onKeyboard:) name:UIKeyboardWillHideNotification object:nil];
+	return self;
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
+{
+	UIView *pView = [super hitTest:point withEvent:event];
+	return pView == self ? nil : pView;
+}
+
+// ------------------------------ floating button ---------------------------
+
+- (void)buildFab
+{
+	self.fab = [UIButton buttonWithType:UIButtonTypeCustom];
+	self.fab.frame = CGRectMake(0, 0, 48, 48);
+	self.fab.backgroundColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:0.92];
+	self.fab.layer.cornerRadius = 24.0;
+	self.fab.layer.borderWidth = 1.5;
+	self.fab.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.8].CGColor;
+	self.fab.layer.shadowColor = [UIColor blackColor].CGColor;
+	self.fab.layer.shadowOpacity = 0.4;
+	self.fab.layer.shadowRadius = 4.0;
+	self.fab.layer.shadowOffset = CGSizeMake(0, 2);
+	self.fab.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+	[self.fab setTitle:@"AI" forState:UIControlStateNormal];
+	[self.fab setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	[self.fab addTarget:self action:@selector(onFabTap) forControlEvents:UIControlEventTouchUpInside];
+	UIPanGestureRecognizer *pPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onFabPan:)];
+	[self.fab addGestureRecognizer:pPan];
+	[self addSubview:self.fab];
+}
+
+- (void)onFabPan:(UIPanGestureRecognizer *)pPan
+{
+	CGPoint t = [pPan translationInView:self];
+	CGPoint c = self.fab.center;
+	c.x += t.x;
+	c.y += t.y;
+	[self clampFabCenter:&c];
+	self.fab.center = c;
+	[pPan setTranslation:CGPointZero inView:self];
+	if(pPan.state == UIGestureRecognizerStateEnded || pPan.state == UIGestureRecognizerStateCancelled)
+	{
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		[d setDouble:c.x forKey:kDefFabX];
+		[d setDouble:c.y forKey:kDefFabY];
+		self.fabPlaced = YES;
+	}
+}
+
+- (void)clampFabCenter:(CGPoint *)pC
+{
+	CGFloat hw = 24.0;
+	CGFloat MaxX = self.bounds.size.width - hw;
+	CGFloat MaxY = self.bounds.size.height - hw;
+	if(MaxX < hw)
+		MaxX = hw;
+	if(MaxY < hw)
+		MaxY = hw;
+	pC->x = MIN(MAX(pC->x, hw), MaxX);
+	pC->y = MIN(MAX(pC->y, hw), MaxY);
+}
+
+- (void)onFabTap
+{
+	if(self.panel == nil)
+		[self buildPanel];
+	self.panel.hidden = !self.panel.hidden;
+	if(!self.panel.hidden)
+	{
+		[self bringSubviewToFront:self.panel];
+		[self bringSubviewToFront:self.fab];
+		[self reloadSettings];
+	}
+	else
+	{
+		[self endEditing:YES];
+	}
+}
+
+// ---------------------------------- panel ---------------------------------
+
+- (void)buildPanel
+{
+	self.panel = [[UIView alloc] initWithFrame:CGRectZero];
+	self.panel.backgroundColor = [UIColor colorWithWhite:0.07 alpha:0.97];
+	self.panel.layer.cornerRadius = 16.0;
+	self.panel.layer.borderWidth = 1.0;
+	self.panel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+	self.panel.clipsToBounds = YES;
+	[self addSubview:self.panel];
+	[self bringSubviewToFront:self.fab];
+
+	UILabel *pTitle = [[UILabel alloc] init];
+	pTitle.text = @"ИИ";
+	pTitle.font = [UIFont boldSystemFontOfSize:18];
+	pTitle.textColor = [UIColor whiteColor];
+	pTitle.tag = 1;
+	[self.panel addSubview:pTitle];
+
+	UIButton *pClose = [UIButton buttonWithType:UIButtonTypeCustom];
+	[pClose setTitle:@"×" forState:UIControlStateNormal];
+	[pClose setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	pClose.titleLabel.font = [UIFont systemFontOfSize:26];
+	pClose.tag = 2;
+	[pClose addTarget:self action:@selector(onCloseTap) forControlEvents:UIControlEventTouchUpInside];
+	[self.panel addSubview:pClose];
+
+	self.tabs = [[UISegmentedControl alloc] initWithItems:@[@"Чат", @"Настройки"]];
+	self.tabs.selectedSegmentIndex = 0;
+	self.tabs.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+	self.tabs.selectedSegmentTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+	[self.tabs setTitleTextAttributes:@{NSForegroundColorAttributeName: [UIColor whiteColor]} forState:UIControlStateNormal];
+	[self.tabs setTitleTextAttributes:@{NSForegroundColorAttributeName: [UIColor whiteColor]} forState:UIControlStateSelected];
+	self.tabs.tag = 3;
+	[self.tabs addTarget:self action:@selector(onTabChanged) forControlEvents:UIControlEventValueChanged];
+	[self.panel addSubview:self.tabs];
+
+	[self buildChatPage];
+	[self buildSettingsPage];
+	[self onTabChanged];
+	[self setNeedsLayout];
+	[self layoutIfNeeded];
+}
+
+- (void)onCloseTap
+{
+	self.panel.hidden = YES;
+	[self endEditing:YES];
+}
+
+- (void)onTabChanged
+{
+	BOOL Chat = self.tabs.selectedSegmentIndex == 0;
+	self.chatPage.hidden = !Chat;
+	self.settingsPage.hidden = Chat;
+	if(!Chat)
+		[self reloadSettings];
+}
+
+- (void)buildChatPage
+{
+	self.chatPage = [[UIView alloc] initWithFrame:CGRectZero];
+	self.chatPage.tag = 10;
+	[self.panel addSubview:self.chatPage];
+
+	self.chatLog = [[UITextView alloc] initWithFrame:CGRectZero];
+	self.chatLog.editable = NO;
+	self.chatLog.selectable = YES;
+	self.chatLog.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
+	self.chatLog.textColor = [UIColor whiteColor];
+	self.chatLog.font = [UIFont systemFontOfSize:13];
+	self.chatLog.layer.cornerRadius = 10.0;
+	self.chatLog.textContainerInset = UIEdgeInsetsMake(8, 6, 8, 6);
+	self.chatLog.tag = 11;
+	[self.chatPage addSubview:self.chatLog];
+
+	self.inputField = [[UITextField alloc] initWithFrame:CGRectZero];
+	self.inputField.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+	self.inputField.textColor = [UIColor whiteColor];
+	self.inputField.tintColor = [UIColor whiteColor];
+	self.inputField.font = [UIFont systemFontOfSize:14];
+	self.inputField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"Напиши или скажи..." attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:1.0 alpha:0.45]}];
+	self.inputField.returnKeyType = UIReturnKeySend;
+	self.inputField.delegate = self;
+	self.inputField.layer.cornerRadius = 8.0;
+	self.inputField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 8, 1)];
+	self.inputField.leftViewMode = UITextFieldViewModeAlways;
+	self.inputField.tag = 12;
+	[self.chatPage addSubview:self.inputField];
+
+	UIButton *pSend = [UIButton buttonWithType:UIButtonTypeSystem];
+	pSend.backgroundColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+	[pSend setTitle:@"➤" forState:UIControlStateNormal];
+	[pSend setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	pSend.layer.cornerRadius = 22.0;
+	pSend.tag = 13;
+	[pSend addTarget:self action:@selector(onSendTap) forControlEvents:UIControlEventTouchUpInside];
+	[self.chatPage addSubview:pSend];
+
+	self.micBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+	self.micBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+	[self.micBtn setTitle:@"🎤" forState:UIControlStateNormal];
+	self.micBtn.layer.cornerRadius = 22.0;
+	self.micBtn.tag = 14;
+	[self.micBtn addTarget:self action:@selector(onMicTap) forControlEvents:UIControlEventTouchUpInside];
+	[self.chatPage addSubview:self.micBtn];
+
+	[self appendChatLine:@"ИИ готов. Напиши сообщение или нажми 🎤."];
+}
+
+- (void)buildSettingsPage
+{
+	self.settingsPage = [[UIView alloc] initWithFrame:CGRectZero];
+	self.settingsPage.tag = 20;
+	self.settingsPage.hidden = YES;
+	[self.panel addSubview:self.settingsPage];
+
+	self.settingsTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+	self.settingsTable.backgroundColor = [UIColor clearColor];
+	self.settingsTable.dataSource = self;
+	self.settingsTable.delegate = self;
+	self.settingsTable.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	if(@available(iOS 13.0, *))
+		self.settingsTable.backgroundColor = [UIColor clearColor];
+	self.settingsTable.tag = 21;
+	[self.settingsPage addSubview:self.settingsTable];
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	CGFloat W = self.bounds.size.width;
+	CGFloat H = self.bounds.size.height;
+	if(W <= 0 || H <= 0)
+		return;
+
+	if(!self.fabPlaced)
+	{
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		double sx = [d doubleForKey:kDefFabX];
+		double sy = [d doubleForKey:kDefFabY];
+		if(sx > 0 && sy > 0)
+		{
+			self.fab.center = CGPointMake(sx, sy);
+			self.fabPlaced = YES;
+		}
+		else
+		{
+			self.fab.center = CGPointMake(W - 40.0, 40.0);
+		}
+	}
+	CGPoint c = self.fab.center;
+	[self clampFabCenter:&c];
+	self.fab.center = c;
+
+	if(self.panel != nil)
+	{
+		CGFloat PW = MIN(400.0, W - 84.0);
+		if(PW < 240.0)
+			PW = MAX(200.0, W - 16.0);
+		CGFloat PH = MIN(H - 16.0, 440.0);
+		if(PH < 180.0)
+			PH = H;
+		CGFloat PX = 12.0;
+		CGFloat PY = (H - PH) / 2.0;
+		if(PY < 8.0)
+			PY = 8.0;
+		self.panel.frame = CGRectMake(PX, PY, PW, PH);
+
+		CGFloat TitleH = 34.0;
+		[(UIView *)[self.panel viewWithTag:1] setFrame:CGRectMake(14, 8, 60, TitleH)];
+		[(UIView *)[self.panel viewWithTag:2] setFrame:CGRectMake(PW - 44, 4, 40, 40)];
+		self.tabs.frame = CGRectMake(12, 46, PW - 24, 32);
+		UILabel *pTitle = (UILabel *)[self.panel viewWithTag:1];
+		pTitle.font = [UIFont boldSystemFontOfSize:18];
+
+		CGFloat CY = 86.0;
+		CGFloat CH = PH - CY - 10.0;
+		self.chatPage.frame = CGRectMake(0, CY, PW, CH);
+		self.settingsPage.frame = CGRectMake(0, CY, PW, CH);
+
+		CGFloat RowH = 44.0;
+		self.chatLog.frame = CGRectMake(10, 0, PW - 20, CH - RowH - 6);
+		self.inputField.frame = CGRectMake(10, CH - RowH, PW - 20 - 44 - 44 - 8, RowH);
+		[(UIView *)[self.chatPage viewWithTag:13] setFrame:CGRectMake(PW - 10 - 44, CH - RowH, 44, RowH)];
+		self.micBtn.frame = CGRectMake(PW - 10 - 44 - 44 - 6, CH - RowH, 44, RowH);
+		self.settingsTable.frame = CGRectMake(0, 0, PW, CH);
+		[self scrollChatToBottom];
+
+		// Shift panel above the keyboard when the input field is focused.
+		[UIView animateWithDuration:0.2 animations:^{
+			self.panel.transform = CGAffineTransformMakeTranslation(0, -self.keyboardShift);
+		}];
+	}
+}
+
+- (void)onKeyboard:(NSNotification *)pNote
+{
+	if(self.panel == nil || self.panel.hidden)
+	{
+		self.keyboardShift = 0.0;
+		return;
+	}
+	if(pNote.name == UIKeyboardWillHideNotification)
+	{
+		self.keyboardShift = 0.0;
+	}
+	else
+	{
+		CGRect kbd = [pNote.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+		CGRect inputInWindow = [self.inputField convertRect:self.inputField.bounds toView:nil];
+		CGFloat Overlap = CGRectGetMaxY(inputInWindow) - CGRectGetMinY(kbd) + 10.0;
+		self.keyboardShift = Overlap > 0 ? Overlap : 0.0;
+	}
+	[self setNeedsLayout];
+}
+
+// --------------------------------- chat -----------------------------------
+
+- (void)appendChatLine:(NSString *)pLine
+{
+	NSString *pOld = self.chatLog.text ?: @"";
+	NSString *pNew = pOld.length ? [NSString stringWithFormat:@"%@\n\n%@", pOld, pLine] : pLine;
+	self.chatLog.text = pNew;
+	[self scrollChatToBottom];
+}
+
+- (void)scrollChatToBottom
+{
+	if(self.chatLog.text.length == 0)
+		return;
+	NSRange r = NSMakeRange(self.chatLog.text.length - 1, 1);
+	[self.chatLog scrollRangeToVisible:r];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)pField
+{
+	[self sendCurrentInput];
+	return YES;
+}
+
+- (void)onSendTap
+{
+	[self sendCurrentInput];
+}
+
+- (void)sendCurrentInput
+{
+	NSString *pText = [self.inputField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if(pText.length == 0)
+		return;
+	self.inputField.text = @"";
+	[self sendUserText:pText];
+}
+
+- (void)sendUserText:(NSString *)pText
+{
+	[self appendChatLine:[NSString stringWithFormat:@"Ты: %@", pText]];
+	[self.messages addObject:@{@"role": @"user", @"content": pText}];
+	[self askAi];
+}
+
+- (NSString *)configDirFile
+{
+	const char *pH = getenv("HOME");
+	if(pH == nullptr)
+		return nil;
+	return [NSString stringWithFormat:@"%s/Documents/settings_ddnet.cfg", pH];
+}
+
+- (NSString *)buildSystemPrompt
+{
+	NSMutableString *pPrompt = [NSMutableString string];
+	[pPrompt appendString:@"Ты — помощник внутри игры DDNet на iPhone. Отвечай коротко, по-русски."];
+	[pPrompt appendString:@" Если игрок просит что-то сделать в игре (убрать дамми, написать в чат, переключить бинд или настройку, поставить на паузу, сменить сервер), выполни это командами консоли DDNet."];
+	[pPrompt appendString:@" Чтобы выполнить действие, напиши отдельной строкой: CMD: <команда>. Можно несколько строк CMD."];
+	[pPrompt appendString:@" Других команд и shell не используй."];
+	[pPrompt appendString:@" Полезные команды: say <текст>, dummy_disconnect, dummy_connect, toggle cl_dummy, kill, pause, spectate <id>, disconnect, reconnect, bind <клавиша> \"<команда>\", unbind <клавиша>, toggle <настройка>, exec <файл>."];
+	NSString *pCfg = [self configDirFile];
+	if(pCfg != nil)
+	{
+		NSString *pData = [NSString stringWithContentsOfFile:pCfg encoding:NSUTF8StringEncoding error:nil];
+		if(pData != nil)
+		{
+			NSMutableArray *pBinds = [NSMutableArray array];
+			NSUInteger Total = 0;
+			for(NSString *pLine in [pData componentsSeparatedByString:@"\n"])
+			{
+				NSString *pT = [pLine stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+				if([pT hasPrefix:@"bind "])
+				{
+					[pBinds addObject:pT];
+					Total += pT.length + 1;
+					if(Total > 3000 || pBinds.count >= 120)
+						break;
+				}
+			}
+			if(pBinds.count > 0)
+			{
+				[pPrompt appendString:@"\nБинды игрока (settings_ddnet.cfg):\n"];
+				[pPrompt appendString:[pBinds componentsJoinedByString:@"\n"]];
+			}
+		}
+	}
+	return pPrompt;
+}
+
+- (NSString *)currentProvider
+{
+	NSString *pName = [[NSUserDefaults standardUserDefaults] stringForKey:kDefProvider];
+	return pName.length ? pName : @"OpenRouter";
+}
+
+- (NSString *)defaultsKey:(NSString *)pPrefix provider:(NSString *)pProvider
+{
+	return [NSString stringWithFormat:@"%@.%@", pPrefix, pProvider];
+}
+
+- (NSString *)baseUrlForProvider:(NSString *)pProvider
+{
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSString *pOver = [d stringForKey:[self defaultsKey:@"ai.base" provider:pProvider]];
+	if(pOver != nil && pOver.length > 0)
+		return pOver;
+	return AiProviderDefaultBase(pProvider);
+}
+
+- (NSString *)keyForProvider:(NSString *)pProvider
+{
+	NSString *pKey = [[NSUserDefaults standardUserDefaults] stringForKey:[self defaultsKey:@"ai.key" provider:pProvider]];
+	return pKey ?: @"";
+}
+
+- (NSString *)modelForProvider:(NSString *)pProvider
+{
+	NSString *pModel = [[NSUserDefaults standardUserDefaults] stringForKey:[self defaultsKey:@"ai.model" provider:pProvider]];
+	return pModel ?: @"";
+}
+
+- (void)askAi
+{
+	NSString *pProvider = [self currentProvider];
+	NSString *pBase = [self baseUrlForProvider:pProvider];
+	NSString *pKey = [self keyForProvider:pProvider];
+	NSString *pModel = [self modelForProvider:pProvider];
+	if(pBase.length == 0)
+	{
+		[self appendChatLine:@"Открой «Настройки», выбери провайдера и адрес API."];
+		return;
+	}
+	if(pModel.length == 0)
+	{
+		pModel = self.modelIds.count > 0 ? self.modelIds.firstObject : @"";
+		[[NSUserDefaults standardUserDefaults] setObject:pModel forKey:[self defaultsKey:@"ai.model" provider:pProvider]];
+	}
+	if(pModel.length == 0)
+	{
+		[self appendChatLine:@"Не выбрана модель. Открой «Настройки», нажми «Обновить список моделей» и выбери модель."];
+		return;
+	}
+	NSMutableArray *pMsgs = [NSMutableArray array];
+	[pMsgs addObject:@{@"role": @"system", @"content": [self buildSystemPrompt]}];
+	NSUInteger Start = 0;
+	if(self.messages.count > 12)
+		Start = self.messages.count - 12;
+	for(NSUInteger i = Start; i < self.messages.count; i++)
+		[pMsgs addObject:self.messages[i]];
+
+	NSDictionary *pBody = @{@"model": pModel, @"messages": pMsgs, @"temperature": @0.4, @"stream": @NO};
+	NSString *pUrl = [pBase stringByAppendingString:@"/chat/completions"];
+	NSMutableURLRequest *pReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:pUrl]];
+	pReq.HTTPMethod = @"POST";
+	pReq.timeoutInterval = 60.0;
+	[pReq setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+	if(pKey.length > 0)
+		[pReq setValue:[NSString stringWithFormat:@"Bearer %@", pKey] forHTTPHeaderField:@"Authorization"];
+	pReq.HTTPBody = [NSJSONSerialization dataWithJSONObject:pBody options:0 error:nil];
+	[self appendChatLine:@"ИИ думает..."];
+
+	__weak typeof(self) weakSelf = self;
+	[[[NSURLSession sharedSession] dataTaskWithRequest:pReq completionHandler:^(NSData *pData, NSURLResponse *pResp, NSError *pErr) {
+		__strong typeof(weakSelf) strongSelf = weakSelf;
+		if(strongSelf == nil)
+			return;
+		NSString *pReply = nil;
+		NSString *pErrMsg = nil;
+		if(pErr != nil)
+		{
+			pErrMsg = pErr.localizedDescription;
+		}
+		else if(pData != nil)
+		{
+			id pJson = [NSJSONSerialization JSONObjectWithData:pData options:0 error:nil];
+			if([pJson isKindOfClass:[NSDictionary class]])
+			{
+				NSArray *pChoices = pJson[@"choices"];
+				if([pChoices isKindOfClass:[NSArray class]] && pChoices.count > 0)
+				{
+					NSDictionary *pMsg = pChoices[0][@"message"];
+					if([pMsg isKindOfClass:[NSDictionary class]] && [pMsg[@"content"] isKindOfClass:[NSString class]])
+						pReply = pMsg[@"content"];
+				}
+				if(pReply == nil)
+				{
+					NSDictionary *pError = pJson[@"error"];
+					if([pError isKindOfClass:[NSDictionary class]] && [pError[@"message"] isKindOfClass:[NSString class]])
+						pErrMsg = pError[@"message"];
+				}
+			}
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if(pReply == nil)
+			{
+				// remove the "thinking" placeholder line
+				NSString *pLog = strongSelf.chatLog.text ?: @"";
+				NSString *pThink = @"\n\nИИ думает...";
+				if([pLog hasSuffix:pThink])
+					strongSelf.chatLog.text = [pLog substringToIndex:pLog.length - pThink.length];
+				[strongSelf appendChatLine:[NSString stringWithFormat:@"Ошибка: %@", pErrMsg ?: @"пустой ответ"]];
+				return;
+			}
+			[strongSelf handleAiReply:pReply];
+		});
+	}] resume];
+}
+
+- (void)handleAiReply:(NSString *)pReply
+{
+	NSString *pLog = self.chatLog.text ?: @"";
+	NSString *pThink = @"\n\nИИ думает...";
+	if([pLog hasSuffix:pThink])
+	{
+		self.chatLog.text = [pLog substringToIndex:pLog.length - pThink.length];
+	}
+	NSMutableArray *pSay = [NSMutableArray array];
+	NSMutableArray *pCmds = [NSMutableArray array];
+	for(NSString *pRaw in [pReply componentsSeparatedByString:@"\n"])
+	{
+		NSString *pLine = [pRaw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		if(pLine.length == 0)
+			continue;
+		NSString *pUpper = [pLine uppercaseString];
+		if([pUpper hasPrefix:@"CMD:"])
+		{
+			NSString *pCmd = [[pLine substringFromIndex:4] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+			if(pCmd.length > 0)
+				[pCmds addObject:pCmd];
+		}
+		else if([pLine hasPrefix:@"```"] || [pLine isEqualToString:@"```"])
+		{
+			continue;
+		}
+		else
+		{
+			[pSay addObject:pLine];
+		}
+	}
+	NSString *pText = [pSay componentsJoinedByString:@"\n"];
+	if(pText.length > 0)
+		[self appendChatLine:[NSString stringWithFormat:@"ИИ: %@", pText]];
+	for(NSString *pCmd in pCmds)
+	{
+		AiEnqueueCommand(pCmd);
+		[self appendChatLine:[NSString stringWithFormat:@"⚙ %@", pCmd]];
+	}
+	if(pText.length == 0 && pCmds.count == 0)
+		pText = pReply;
+	[self.messages addObject:@{@"role": @"assistant", @"content": pReply}];
+	if(pText.length > 0 && [[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice])
+	{
+		AVSpeechUtterance *pU = [AVSpeechUtterance speechUtteranceWithString:pText];
+		pU.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"ru-RU"];
+		pU.rate = 0.5;
+		if(self.speaker.isSpeaking)
+			[self.speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+		[self.speaker speakUtterance:pU];
+	}
+}
+
+// --------------------------------- voice ----------------------------------
+
+- (void)onMicTap
+{
+	if(self.listening)
+	{
+		[self stopListening];
+		return;
+	}
+	[self startListening];
+}
+
+- (void)setMicActive:(BOOL)bActive
+{
+	self.listening = bActive;
+	self.micBtn.backgroundColor = bActive ? [UIColor colorWithRed:0.9 green:0.2 blue:0.2 alpha:1.0] : [UIColor colorWithWhite:1.0 alpha:0.12];
+}
+
+- (void)startListening
+{
+	__weak typeof(self) weakSelf = self;
+	[self.speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+	[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			__strong typeof(weakSelf) strongSelf = weakSelf;
+			if(strongSelf == nil)
+				return;
+			if(status != SFSpeechRecognizerAuthorizationStatusAuthorized)
+			{
+				[strongSelf appendChatLine:@"Нет доступа к распознаванию речи. Включи его в настройках iPhone."];
+				return;
+			}
+			[strongSelf beginAudioCapture];
+		});
+	}];
+}
+
+- (void)beginAudioCapture
+{
+	AVAudioSession *pSession = [AVAudioSession sharedInstance];
+	NSError *pErr = nil;
+	[pSession setCategory:AVAudioSessionCategoryPlayAndRecord withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetooth error:&pErr];
+	[pSession setActive:YES error:&pErr];
+	if(pErr != nil)
+	{
+		[self appendChatLine:[NSString stringWithFormat:@"Микрофон: %@", pErr.localizedDescription]];
+		return;
+	}
+	[pSession requestRecordPermission:^(BOOL granted) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if(!granted)
+			{
+				[self appendChatLine:@"Нет доступа к микрофону. Включи его в настройках iPhone."];
+				return;
+			}
+			[self startRecognition];
+		});
+	}];
+}
+
+- (void)startRecognition
+{
+	[self stopRecognitionEngine];
+	if(self.recognizer == nil)
+	{
+		self.recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"ru-RU"]];
+		self.recognizer.delegate = self;
+	}
+	if(self.recognizer == nil || !self.recognizer.isAvailable)
+	{
+		[self appendChatLine:@"Распознавание речи сейчас недоступно."];
+		return;
+	}
+	self.speechRequest = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
+	self.speechRequest.shouldReportPartialResults = YES;
+	self.audioEngine = [[AVAudioEngine alloc] init];
+	AVAudioInputNode *pNode = self.audioEngine.inputNode;
+	AVAudioFormat *pFmt = [pNode outputFormatForBus:0];
+	__weak typeof(self) weakSelf = self;
+	[pNode installTapOnBus:0 bufferSize:1024 format:pFmt block:^(AVAudioPCMBuffer *pBuf, AVAudioTime *pWhen) {
+		__strong typeof(weakSelf) strongSelf = weakSelf;
+		if(strongSelf != nil && strongSelf.speechRequest != nil)
+			[strongSelf.speechRequest appendAudioPCMBuffer:pBuf];
+	}];
+	[self.audioEngine prepare];
+	NSError *pErr = nil;
+	[self.audioEngine startAndReturnError:&pErr];
+	if(pErr != nil)
+	{
+		[self appendChatLine:[NSString stringWithFormat:@"Микрофон: %@", pErr.localizedDescription]];
+		return;
+	}
+	[self setMicActive:YES];
+	self.speechTask = [self.recognizer recognitionTaskWithRequest:self.speechRequest resultHandler:^(SFSpeechRecognitionResult *pResult, NSError *pErr) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			__strong typeof(weakSelf) strongSelf = weakSelf;
+			if(strongSelf == nil)
+				return;
+			if(pResult != nil)
+			{
+				NSString *pText = pResult.bestTranscription.formattedString;
+				if(pText.length > 0)
+					strongSelf.inputField.text = pText;
+				if(pResult.isFinal)
+				{
+					[strongSelf stopListening];
+					[strongSelf sendCurrentInput];
+				}
+			}
+			else if(pErr != nil)
+			{
+				[strongSelf stopListening];
+			}
+		});
+	}];
+}
+
+- (void)stopRecognitionEngine
+{
+	if(self.audioEngine != nil)
+	{
+		@try
+		{
+			[self.audioEngine.inputNode removeTapOnBus:0];
+		}
+		@catch(NSException *e)
+		{
+		}
+		[self.audioEngine stop];
+		self.audioEngine = nil;
+	}
+	if(self.speechRequest != nil)
+	{
+		[self.speechRequest endAudio];
+		self.speechRequest = nil;
+	}
+	if(self.speechTask != nil)
+	{
+		[self.speechTask cancel];
+		self.speechTask = nil;
+	}
+}
+
+- (void)stopListening
+{
+	[self stopRecognitionEngine];
+	[self setMicActive:NO];
+	AVAudioSession *pSession = [AVAudioSession sharedInstance];
+	[pSession setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+}
+
+// ------------------------------- settings UI ------------------------------
+
+- (void)reloadSettings
+{
+	if(self.settingsTable == nil)
+		return;
+	self.modelIds = self.modelsCache[[self currentProvider]] ?: @[];
+	[self.settingsTable reloadData];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)pTable
+{
+	return 4;
+}
+
+- (NSInteger)tableView:(UITableView *)pTable numberOfRowsInSection:(NSInteger)section
+{
+	if(section == 0)
+		return AiProviders().count;
+	if(section == 1)
+		return 1 + (self.modelIds.count > 0 ? self.modelIds.count : 1);
+	if(section == 2)
+		return 2;
+	return 2;
+}
+
+- (NSString *)tableView:(UITableView *)pTable titleForHeaderInSection:(NSInteger)section
+{
+	if(section == 0)
+		return @"Провайдер";
+	if(section == 1)
+		return @"Модель (список подтягивается в реальном времени)";
+	if(section == 2)
+		return @"Ключ и адрес API";
+	return @"Голос";
+}
+
+- (UITableViewCell *)makeCell:(NSString *)pId
+{
+	UITableViewCell *pCell = [self.settingsTable dequeueReusableCellWithIdentifier:pId];
+	if(pCell == nil)
+		pCell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:pId];
+	pCell.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+	pCell.textLabel.textColor = [UIColor whiteColor];
+	pCell.textLabel.font = [UIFont systemFontOfSize:14];
+	pCell.textLabel.numberOfLines = 1;
+	pCell.selectionStyle = UITableViewCellSelectionStyleNone;
+	return pCell;
+}
+
+- (void)addFieldToCell:(UITableViewCell *)pCell tag:(NSInteger)tag placeholder:(NSString *)pPlaceholder secure:(BOOL)bSecure value:(NSString *)pValue
+{
+	UITextField *pField = [[UITextField alloc] initWithFrame:CGRectMake(14, 4, pCell.contentView.bounds.size.width - 28, 36)];
+	pField.tag = tag;
+	pField.placeholder = pPlaceholder;
+	pField.secureTextEntry = bSecure;
+	pField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	pField.autocorrectionType = UITextAutocorrectionTypeNo;
+	pField.textColor = [UIColor whiteColor];
+	pField.tintColor = [UIColor whiteColor];
+	pField.font = [UIFont systemFontOfSize:13];
+	pField.text = pValue;
+	pField.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+	pField.returnKeyType = UIReturnKeyDone;
+	[pField addTarget:self action:@selector(onFieldEdited:) forControlEvents:UIControlEventEditingChanged];
+	[pCell.contentView addSubview:pField];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)pTable cellForRowAtIndexPath:(NSIndexPath *)pIdx
+{
+	NSString *pProvider = [self currentProvider];
+	if(pIdx.section == 0)
+	{
+		UITableViewCell *pCell = [self makeCell:@"prov"];
+		NSDictionary *pInfo = AiProviders()[pIdx.row];
+		NSString *pName = pInfo[@"name"];
+		pCell.textLabel.text = [pInfo[@"needsKey"] boolValue] ? [NSString stringWithFormat:@"%@ (нужен ключ)", pName] : pName;
+		pCell.textLabel.textColor = [pName isEqualToString:pProvider] ? [UIColor colorWithRed:0.3 green:0.65 blue:1.0 alpha:1.0] : [UIColor whiteColor];
+		pCell.accessoryType = [pName isEqualToString:pProvider] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		return pCell;
+	}
+	if(pIdx.section == 1)
+	{
+		UITableViewCell *pCell = [self makeCell:@"model"];
+		if(pIdx.row == 0)
+		{
+			pCell.textLabel.text = self.loadingModels ? @"Загрузка моделей..." : @"↻ Обновить список моделей";
+			pCell.textLabel.textColor = [UIColor colorWithRed:0.3 green:0.65 blue:1.0 alpha:1.0];
+			return pCell;
+		}
+		if(self.modelIds.count == 0)
+		{
+			pCell.textLabel.text = self.modelStatus.length ? self.modelStatus : @"Список пуст";
+			pCell.textLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+			return pCell;
+		}
+		NSString *pModel = self.modelIds[pIdx.row - 1];
+		NSString *pSelected = [self modelForProvider:pProvider];
+		pCell.textLabel.text = pModel;
+		pCell.textLabel.textColor = [pModel isEqualToString:pSelected] ? [UIColor colorWithRed:0.3 green:0.65 blue:1.0 alpha:1.0] : [UIColor whiteColor];
+		pCell.accessoryType = [pModel isEqualToString:pSelected] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		return pCell;
+	}
+	if(pIdx.section == 2)
+	{
+		UITableViewCell *pCell = [self makeCell:@"field"];
+		if(pIdx.row == 0)
+			[self addFieldToCell:pCell tag:101 placeholder:@"API ключ" secure:YES value:[self keyForProvider:pProvider]];
+		else
+			[self addFieldToCell:pCell tag:102 placeholder:@"Адрес API" secure:NO value:[self baseUrlForProvider:pProvider]];
+		return pCell;
+	}
+	UITableViewCell *pCell = [self makeCell:@"voice"];
+	if(pIdx.row == 0)
+	{
+		pCell.textLabel.text = @"Озвучивать ответы";
+		UISwitch *pSw = [[UISwitch alloc] init];
+		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice];
+		pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+		[pSw addTarget:self action:@selector(onVoiceSwitch:) forControlEvents:UIControlEventValueChanged];
+		pCell.accessoryView = pSw;
+	}
+	else
+	{
+		pCell.textLabel.text = @"Язык распознавания: русский";
+		pCell.textLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+	}
+	return pCell;
+}
+
+- (void)onVoiceSwitch:(UISwitch *)pSw
+{
+	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefVoice];
+}
+
+- (void)onFieldEdited:(UITextField *)pField
+{
+	NSString *pProvider = [self currentProvider];
+	if(pField.tag == 101)
+	{
+		[[NSUserDefaults standardUserDefaults] setObject:pField.text ?: @"" forKey:[self defaultsKey:@"ai.key" provider:pProvider]];
+	}
+	else if(pField.tag == 102)
+	{
+		[[NSUserDefaults standardUserDefaults] setObject:pField.text ?: @"" forKey:[self defaultsKey:@"ai.base" provider:pProvider]];
+	}
+}
+
+- (void)tableView:(UITableView *)pTable didSelectRowAtIndexPath:(NSIndexPath *)pIdx
+{
+	NSString *pProvider = [self currentProvider];
+	if(pIdx.section == 0)
+	{
+		NSString *pName = AiProviders()[pIdx.row][@"name"];
+		[[NSUserDefaults standardUserDefaults] setObject:pName forKey:kDefProvider];
+		[self endEditing:YES];
+		[self reloadSettings];
+		[self fetchModels];
+		return;
+	}
+	if(pIdx.section == 1)
+	{
+		if(pIdx.row == 0)
+		{
+			[self endEditing:YES];
+			[self fetchModels];
+			return;
+		}
+		if(self.modelIds.count > 0)
+		{
+			NSString *pModel = self.modelIds[pIdx.row - 1];
+			[[NSUserDefaults standardUserDefaults] setObject:pModel forKey:[self defaultsKey:@"ai.model" provider:pProvider]];
+			[self reloadSettings];
+		}
+	}
+}
+
+- (void)fetchModels
+{
+	NSString *pProvider = [self currentProvider];
+	NSDictionary *pInfo = AiProviderNamed(pProvider);
+	NSString *pBase = [self baseUrlForProvider:pProvider];
+	NSString *pKey = [self keyForProvider:pProvider];
+	if(pBase.length == 0)
+	{
+		self.modelStatus = @"Укажи адрес API";
+		[self reloadSettings];
+		return;
+	}
+	if([pInfo[@"needsKey"] boolValue] && pKey.length == 0)
+	{
+		self.modelStatus = @"Сначала вставь API ключ";
+		[self reloadSettings];
+		return;
+	}
+	self.loadingModels = YES;
+	self.modelStatus = @"Загрузка моделей...";
+	[self reloadSettings];
+
+	NSString *pUrl = [pBase stringByAppendingString:@"/models"];
+	NSMutableURLRequest *pReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:pUrl]];
+	pReq.HTTPMethod = @"GET";
+	pReq.timeoutInterval = 20.0;
+	if(pKey.length > 0)
+		[pReq setValue:[NSString stringWithFormat:@"Bearer %@", pKey] forHTTPHeaderField:@"Authorization"];
+	__weak typeof(self) weakSelf = self;
+	[[[NSURLSession sharedSession] dataTaskWithRequest:pReq completionHandler:^(NSData *pData, NSURLResponse *pResp, NSError *pErr) {
+		__strong typeof(weakSelf) strongSelf = weakSelf;
+		if(strongSelf == nil)
+			return;
+		NSMutableArray *pIds = [NSMutableArray array];
+		NSString *pErrText = nil;
+		BOOL bFreeOnly = [pInfo[@"freeOnly"] boolValue];
+		if(pErr != nil)
+		{
+			pErrText = pErr.localizedDescription;
+		}
+		else if(pData != nil)
+		{
+			id pJson = [NSJSONSerialization JSONObjectWithData:pData options:0 error:nil];
+			if([pJson isKindOfClass:[NSDictionary class]])
+			{
+				NSArray *pDataArr = pJson[@"data"];
+				if([pDataArr isKindOfClass:[NSArray class]])
+				{
+					for(id pItem in pDataArr)
+					{
+						if(![pItem isKindOfClass:[NSDictionary class]])
+							continue;
+						NSDictionary *pDict = (NSDictionary *)pItem;
+						NSString *pId = pDict[@"id"];
+						if(![pId isKindOfClass:[NSString class]])
+							continue;
+						if(bFreeOnly)
+						{
+							id pPricing = pDict[@"pricing"];
+							BOOL bFree = NO;
+							if([pPricing isKindOfClass:[NSDictionary class]])
+							{
+								id pPrompt = pPricing[@"prompt"];
+								id pCompletion = pPricing[@"completion"];
+								double pr = [pPrompt respondsToSelector:@selector(doubleValue)] ? [pPrompt doubleValue] : 1.0;
+								double pc = [pCompletion respondsToSelector:@selector(doubleValue)] ? [pCompletion doubleValue] : 1.0;
+								bFree = (pr == 0.0 && pc == 0.0);
+							}
+							if([pId rangeOfString:@":free"].location != NSNotFound)
+								bFree = YES;
+							if(!bFree)
+								continue;
+						}
+						[pIds addObject:pId];
+					}
+				}
+				else
+				{
+					NSDictionary *pError = pJson[@"error"];
+					if([pError isKindOfClass:[NSDictionary class]] && [pError[@"message"] isKindOfClass:[NSString class]])
+						pErrText = pError[@"message"];
+				}
+			}
+		}
+		[pIds sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+			return [a caseInsensitiveCompare:b];
+		}];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			strongSelf.loadingModels = NO;
+			strongSelf.modelsCache[pProvider] = pIds;
+			if(![strongSelf.currentProvider isEqualToString:pProvider])
+				return;
+			strongSelf.modelIds = pIds;
+			if(pIds.count == 0)
+				strongSelf.modelStatus = pErrText ? [NSString stringWithFormat:@"Ошибка: %@", pErrText] : @"Бесплатные модели не найдены";
+			else
+				strongSelf.modelStatus = @"";
+			if([[strongSelf modelForProvider:pProvider] length] == 0 && pIds.count > 0)
+				[[NSUserDefaults standardUserDefaults] setObject:pIds.firstObject forKey:[strongSelf defaultsKey:@"ai.model" provider:pProvider]];
+			strongSelf.modelsCache[pProvider] = pIds;
+			[strongSelf reloadSettings];
+		});
+	}] resume];
+}
+
+@end
+
+// ---------------------------------------------------------------------------
+// Overlay installation
+// ---------------------------------------------------------------------------
+
+static AiOverlay *gAiOverlay = nil;
+
+static void AiInstallOnMain(UIWindow *pWindow)
+{
+	if(pWindow == nil)
+		return;
+	if(gAiOverlay != nil && gAiOverlay.aiWindow == pWindow && gAiOverlay.superview == pWindow)
+		return;
+	if(gAiOverlay != nil)
+	{
+		[gAiOverlay removeFromSuperview];
+		gAiOverlay = nil;
+	}
+	gAiOverlay = [[AiOverlay alloc] initWithFrame:pWindow.bounds];
+	gAiOverlay.aiWindow = pWindow;
+	[pWindow addSubview:gAiOverlay];
+}
+
+extern "C" void IosAiAttach(void *pWindow)
+{
+	if(pWindow == nullptr)
+		return;
+	UIWindow *pWin = (__bridge UIWindow *)pWindow;
+	if(gAiOverlay != nil && gAiOverlay.aiWindow == pWin && gAiOverlay.superview == pWin)
+		return;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		AiInstallOnMain(pWin);
+	});
+}
