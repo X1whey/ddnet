@@ -1,0 +1,28 @@
+name: Fix scene compile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797895253.d2842685740e3f50/wGAUkgHncF5h/ios_ai.mm" -o src/ios/ios_ai.mm
+          echo "f9de471bd6dd4222869e58d6f7648b4e555c688140e5d6b94d2d8c74569108ad  src/ios/ios_ai.mm" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm
+          git commit -m "fix(ios): cast delegate for window lookup in scene delegate"
+          git rm -f .github/workflows/fix-scene2.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
