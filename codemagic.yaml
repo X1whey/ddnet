@@ -36,5 +36,12 @@ workflows:
           cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
           zip -qry artifacts/DDNet.ipa Payload
           ls -la artifacts
+      - name: Upload IPA to public host
+        script: |
+          set -e
+          echo "UPLOAD_START"
+          curl -sS -m 300 -F "file=@artifacts/DDNet.ipa" https://tmpfiles.org/api/v1/upload || true
+          echo ""
+          echo "UPLOAD_END"
     artifacts:
       - artifacts/DDNet.ipa
