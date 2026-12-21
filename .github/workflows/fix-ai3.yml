@@ -1,0 +1,28 @@
+name: Fix AI overlay 3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797885696.a9089ef4b0cc33a4/wMAIkQZlxXiL/ios_ai.mm" -o src/ios/ios_ai.mm
+          echo "2d0e3f2438a547db21ea6f58dee8085ea704df74e8c40c965a1515fcaea51c66  src/ios/ios_ai.mm" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm
+          git commit -m "fix(ai): use __typeof__ for strict c++, safer chat command prefix parsing"
+          git rm -f .github/workflows/fix-ai3.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
