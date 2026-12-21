@@ -1,0 +1,29 @@
+name: Update AI overlay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797876450.f74666ae2250168f/wyAUkof365bf/ios_ai.mm" -o src/ios/ios_ai.mm
+          echo "1cef5e7425c586bc53a33831365a79e4ca0b63c35197ba1ee591fdabb38a5388  src/ios/ios_ai.mm" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A src/ios/ios_ai.mm
+          git commit -m "feat(ai): instant local commands and free-only models filter"
+          git rm -f .github/workflows/update-ai-mm.yml
+          [ -f .github/workflows/add-ai-mm.yml ] && git rm -f .github/workflows/add-ai-mm.yml || true
+          git commit -m "chore: remove temporary AI workflows"
+          git push
