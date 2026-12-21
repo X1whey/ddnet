@@ -1,0 +1,32 @@
+name: Update AI overlay 2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797879350.c3f595c067375463/wLAxkUgunVVO/ios_ai.mm" -o src/ios/ios_ai.mm
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797879351.17090585f16b94f0/w1AmkbgynsLw/ios_ai.h" -o src/ios/ios_ai.h
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797879352.316cf2f2783dfb59/w4A1kfgOnMdA/gameclient.cpp" -o src/game/client/gameclient.cpp
+          echo "cc31258d0f9d0d5ddc97a145c39c66446ef3a9a7c598ecd1f67c7576bf4447d8  src/ios/ios_ai.mm" | sha256sum -c -
+          echo "5eaa438f02fe6fdf62b9b5199bb702dd29b801d39fb95e37cc72976243646bc5  src/ios/ios_ai.h" | sha256sum -c -
+          echo "3936da3d7ca1abcb5b8ec6d9c8137520116334a9587bd6572ff311329d7c9da3  src/game/client/gameclient.cpp" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm src/ios/ios_ai.h src/game/client/gameclient.cpp
+          git commit -m "feat(ios): dummy auto freeze avoidance with AI settings toggle"
+          git rm -f .github/workflows/update-ai-mm.yml
+          git commit -m "chore: remove temporary AI workflow"
+          git push
