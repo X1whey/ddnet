@@ -657,9 +657,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	pReq.HTTPBody = [NSJSONSerialization dataWithJSONObject:pBody options:0 error:nil];
 	[self appendChatLine:@"ИИ думает..."];
 
-	__weak typeof(self) weakSelf = self;
+	__weak __typeof__(self) weakSelf = self;
 	[[[NSURLSession sharedSession] dataTaskWithRequest:pReq completionHandler:^(NSData *pData, NSURLResponse *pResp, NSError *pErr) {
-		__strong typeof(weakSelf) strongSelf = weakSelf;
+		__strong __typeof__(weakSelf) strongSelf = weakSelf;
 		if(strongSelf == nil)
 			return;
 		NSString *pReply = nil;
@@ -777,11 +777,11 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 - (void)startListening
 {
-	__weak typeof(self) weakSelf = self;
+	__weak __typeof__(self) weakSelf = self;
 	[self.speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
 	[SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			__strong typeof(weakSelf) strongSelf = weakSelf;
+			__strong __typeof__(weakSelf) strongSelf = weakSelf;
 			if(strongSelf == nil)
 				return;
 			if(status != SFSpeechRecognizerAuthorizationStatusAuthorized)
@@ -835,9 +835,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	self.audioEngine = [[AVAudioEngine alloc] init];
 	AVAudioInputNode *pNode = self.audioEngine.inputNode;
 	AVAudioFormat *pFmt = [pNode outputFormatForBus:0];
-	__weak typeof(self) weakSelf = self;
+	__weak __typeof__(self) weakSelf = self;
 	[pNode installTapOnBus:0 bufferSize:1024 format:pFmt block:^(AVAudioPCMBuffer *pBuf, AVAudioTime *pWhen) {
-		__strong typeof(weakSelf) strongSelf = weakSelf;
+		__strong __typeof__(weakSelf) strongSelf = weakSelf;
 		if(strongSelf != nil && strongSelf.speechRequest != nil)
 			[strongSelf.speechRequest appendAudioPCMBuffer:pBuf];
 	}];
@@ -852,7 +852,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	[self setMicActive:YES];
 	self.speechTask = [self.recognizer recognitionTaskWithRequest:self.speechRequest resultHandler:^(SFSpeechRecognitionResult *pResult, NSError *pErr) {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			__strong typeof(weakSelf) strongSelf = weakSelf;
+			__strong __typeof__(weakSelf) strongSelf = weakSelf;
 			if(strongSelf == nil)
 				return;
 			if(pResult != nil)
@@ -1207,9 +1207,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	pReq.timeoutInterval = 20.0;
 	if(pKey.length > 0)
 		[pReq setValue:[NSString stringWithFormat:@"Bearer %@", pKey] forHTTPHeaderField:@"Authorization"];
-	__weak typeof(self) weakSelf = self;
+	__weak __typeof__(self) weakSelf = self;
 	[[[NSURLSession sharedSession] dataTaskWithRequest:pReq completionHandler:^(NSData *pData, NSURLResponse *pResp, NSError *pErr) {
-		__strong typeof(weakSelf) strongSelf = weakSelf;
+		__strong __typeof__(weakSelf) strongSelf = weakSelf;
 		if(strongSelf == nil)
 			return;
 		NSMutableArray *pAll = [NSMutableArray array];
