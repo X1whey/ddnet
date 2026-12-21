@@ -1,0 +1,35 @@
+workflows:
+  ddnet-ios:
+    name: DDNet iOS IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+      vars:
+        APP_NAME: DDNet
+        BUNDLE_ID: org.ddnet.client
+    scripts:
+      - name: Submodules and tools
+        script: |
+          set -e
+          git submodule update --init --recursive
+          if ! command -v cmake >/dev/null 2>&1; then brew install cmake; fi
+          if ! command -v cargo >/dev/null 2>&1; then brew install rustup-init || brew install rust; fi
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-apple-ios || true
+          fi
+          xcodebuild -version
+          cmake --version
+      - name: Build device app
+        script: |
+          set -e
+          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+      - name: Package IPA
+        script: |
+          set -e
+          mkdir -p artifacts Payload
+          cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
+          zip -qry artifacts/DDNet.ipa Payload
+          ls -la artifacts
+    artifacts:
+      - artifacts/DDNet.ipa
