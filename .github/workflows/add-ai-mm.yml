@@ -1,7 +1,11 @@
 name: Add AI overlay
-on: workflow_dispatch:
+
+on:
+  workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   patch:
     runs-on: ubuntu-latest
