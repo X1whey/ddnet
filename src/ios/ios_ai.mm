@@ -40,6 +40,7 @@ static NSString *const kDefProvider = @"ai.provider";
 static NSString *const kDefVoice = @"ai.voice";
 static NSString *const kDefFabX = @"ai.fabx";
 static NSString *const kDefFabY = @"ai.faby";
+static NSString *const kDefFreeOnly = @"ai.freeonly";
 
 static NSArray *AiProviders(void)
 {
@@ -83,6 +84,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 @property(nonatomic, strong) NSMutableArray *messages;
 @property(nonatomic, strong) NSArray *modelIds;
+@property(nonatomic, strong) NSArray *allModelIds;
 @property(nonatomic, strong) NSString *modelStatus;
 @property(nonatomic, assign) BOOL loadingModels;
 @property(nonatomic, strong) NSMutableDictionary *modelsCache;
@@ -105,6 +107,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -453,8 +456,83 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 - (void)sendUserText:(NSString *)pText
 {
 	[self appendChatLine:[NSString stringWithFormat:@"Ты: %@", pText]];
+	if([self tryLocalCommand:pText])
+		return;
 	[self.messages addObject:@{@"role": @"user", @"content": pText}];
 	[self askAi];
+}
+
+- (BOOL)tryLocalCommand:(NSString *)pText
+{
+	NSString *pLow = [[pText lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	NSString *pCmd = nil;
+	NSString *pReply = nil;
+	if([pLow containsString:@"убери дамми"] || [pLow containsString:@"отключи дамми"] || [pLow containsString:@"remove dummy"] || [pLow containsString:@"dummy_disconnect"])
+	{
+		pCmd = @"dummy_disconnect";
+		pReply = @"убираю дамми";
+	}
+	else if([pLow containsString:@"подключи дамми"] || [pLow containsString:@"connect dummy"] || [pLow containsString:@"dummy_connect"])
+	{
+		pCmd = @"dummy_connect";
+		pReply = @"подключаю дамми";
+	}
+	else if([pLow containsString:@"управляй дамми"] || [pLow containsString:@"переключи дамми"] || [pLow containsString:@"toggle dummy"])
+	{
+		pCmd = @"toggle cl_dummy";
+		pReply = @"переключаю управление дамми";
+	}
+	else if([pLow hasPrefix:@"напиши в чат "] || [pLow hasPrefix:@"скажи в чат "])
+	{
+		NSString *pRest = [pText substringWithRange:NSMakeRange(pLow hasPrefix:@"напиши в чат " ? 13 : 12, pText.length - (pLow hasPrefix:@"напиши в чат " ? 13 : 12))];
+		pCmd = [NSString stringWithFormat:@"say %@", pRest];
+		pReply = [NSString stringWithFormat:@"пишу в чат: %@", pRest];
+	}
+	else if([pLow hasPrefix:@"say "] || [pLow hasPrefix:@"скажи "])
+	{
+		NSString *pRest = [pText substringWithRange:NSMakeRange(pLow hasPrefix:@"say " ? 4 : 6, pText.length - (pLow hasPrefix:@"say " ? 4 : 6))];
+		pCmd = [NSString stringWithFormat:@"say %@", pRest];
+		pReply = [NSString stringWithFormat:@"пишу в чат: %@", pRest];
+	}
+	else if([pLow isEqualToString:@"пауза"] || [pLow isEqualToString:@"pause"])
+	{
+		pCmd = @"pause";
+		pReply = @"ставлю паузу";
+	}
+	else if([pLow isEqualToString:@"убей себя"] || [pLow isEqualToString:@"kill"])
+	{
+		pCmd = @"kill";
+		pReply = @"убиваю";
+	}
+	else if([pLow isEqualToString:@"рестарт"] || [pLow isEqualToString:@"перезапусти"] || [pLow isEqualToString:@"reconnect"])
+	{
+		pCmd = @"reconnect";
+		pReply = @"переподключаюсь";
+	}
+	else if([pLow isEqualToString:@"отключись"] || [pLow isEqualToString:@"disconnect"])
+	{
+		pCmd = @"disconnect";
+		pReply = @"отключаюсь от сервера";
+	}
+	else if([pLow isEqualToString:@"флай"] || [pLow isEqualToString:@"fly"])
+	{
+		[self appendChatLine:@"ИИ: флая в дднет нет, такого действия пока нет"];
+		return YES;
+	}
+	if(pCmd == nil)
+		return NO;
+	AiEnqueueCommand(pCmd);
+	[self appendChatLine:[NSString stringWithFormat:@"⚙ %@", pCmd]];
+	if(pReply.length > 0)
+		[self appendChatLine:[NSString stringWithFormat:@"ИИ: %@", pReply]];
+	if([[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice] && pReply.length > 0)
+	{
+		AVSpeechUtterance *pU = [AVSpeechUtterance speechUtteranceWithString:pReply];
+		pU.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"ru-RU"];
+		pU.rate = 0.5;
+		[self.speaker speakUtterance:pU];
+	}
+	return YES;
 }
 
 - (NSString *)configDirFile
@@ -827,17 +905,45 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 // ------------------------------- settings UI ------------------------------
 
+- (NSArray *)visibleModelsForProvider:(NSString *)pProvider
+{
+	id pEntry = self.modelsCache[pProvider];
+	if(![pEntry isKindOfClass:[NSDictionary class]])
+		return @[];
+	BOOL bFreeOnly = [[NSUserDefaults standardUserDefaults] boolForKey:kDefFreeOnly];
+	NSArray *pList = pEntry[bFreeOnly ? @"free" : @"all"];
+	if(![pList isKindOfClass:[NSArray class]])
+		return @[];
+	if(bFreeOnly && pList.count == 0)
+	{
+		NSArray *pAll = pEntry[@"all"];
+		return [pAll isKindOfClass:[NSArray class]] ? pAll : @[];
+	}
+	return pList;
+}
+
 - (void)reloadSettings
 {
 	if(self.settingsTable == nil)
 		return;
-	self.modelIds = self.modelsCache[[self currentProvider]] ?: @[];
+	NSString *pProvider = [self currentProvider];
+	id pEntry = self.modelsCache[pProvider];
+	if([pEntry isKindOfClass:[NSDictionary class]])
+	{
+		self.allModelIds = pEntry[@"all"] ?: @[];
+		self.modelIds = [self visibleModelsForProvider:pProvider];
+	}
+	else
+	{
+		self.allModelIds = @[];
+		self.modelIds = @[];
+	}
 	[self.settingsTable reloadData];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)pTable
 {
-	return 4;
+	return 5;
 }
 
 - (NSInteger)tableView:(UITableView *)pTable numberOfRowsInSection:(NSInteger)section
@@ -848,7 +954,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return 1 + (self.modelIds.count > 0 ? self.modelIds.count : 1);
 	if(section == 2)
 		return 2;
-	return 2;
+	if(section == 3)
+		return 2;
+	return 1;
 }
 
 - (NSString *)tableView:(UITableView *)pTable titleForHeaderInSection:(NSInteger)section
@@ -859,7 +967,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		return @"Модель (список подтягивается в реальном времени)";
 	if(section == 2)
 		return @"Ключ и адрес API";
-	return @"Голос";
+	if(section == 3)
+		return @"Голос";
+	return @"Список моделей";
 }
 
 - (UITableViewCell *)makeCell:(NSString *)pId
@@ -937,22 +1047,39 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 			[self addFieldToCell:pCell tag:102 placeholder:@"Адрес API" secure:NO value:[self baseUrlForProvider:pProvider]];
 		return pCell;
 	}
-	UITableViewCell *pCell = [self makeCell:@"voice"];
-	if(pIdx.row == 0)
+-	if(pIdx.section == 3)
 	{
-		pCell.textLabel.text = @"Озвучивать ответы";
-		UISwitch *pSw = [[UISwitch alloc] init];
-		pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice];
-		pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
-		[pSw addTarget:self action:@selector(onVoiceSwitch:) forControlEvents:UIControlEventValueChanged];
-		pCell.accessoryView = pSw;
+		UITableViewCell *pCell = [self makeCell:@"voice"];
+		if(pIdx.row == 0)
+		{
+			pCell.textLabel.text = @"Озвучивать ответы";
+			UISwitch *pSw = [[UISwitch alloc] init];
+			pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice];
+			pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+			[pSw addTarget:self action:@selector(onVoiceSwitch:) forControlEvents:UIControlEventValueChanged];
+			pCell.accessoryView = pSw;
+		}
+		else
+		{
+			pCell.textLabel.text = @"Язык распознавания: русский";
+			pCell.textLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
+		}
+		return pCell;
 	}
-	else
-	{
-		pCell.textLabel.text = @"Язык распознавания: русский";
-		pCell.textLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.6];
-	}
+	UITableViewCell *pCell = [self makeCell:@"freeonly"];
+	pCell.textLabel.text = @"Только бесплатные модели";
+	UISwitch *pSw = [[UISwitch alloc] init];
+	pSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:kDefFreeOnly];
+	pSw.onTintColor = [UIColor colorWithRed:0.0 green:0.478 blue:1.0 alpha:1.0];
+	[pSw addTarget:self action:@selector(onFreeOnlySwitch:) forControlEvents:UIControlEventValueChanged];
+	pCell.accessoryView = pSw;
 	return pCell;
+}
+
+- (void)onFreeOnlySwitch:(UISwitch *)pSw
+{
+	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefFreeOnly];
+	[self reloadSettings];
 }
 
 - (void)onVoiceSwitch:(UISwitch *)pSw
@@ -1035,9 +1162,9 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		__strong typeof(weakSelf) strongSelf = weakSelf;
 		if(strongSelf == nil)
 			return;
-		NSMutableArray *pIds = [NSMutableArray array];
+		NSMutableArray *pAll = [NSMutableArray array];
+		NSMutableArray *pFree = [NSMutableArray array];
 		NSString *pErrText = nil;
-		BOOL bFreeOnly = [pInfo[@"freeOnly"] boolValue];
 		if(pErr != nil)
 		{
 			pErrText = pErr.localizedDescription;
@@ -1058,24 +1185,21 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 						NSString *pId = pDict[@"id"];
 						if(![pId isKindOfClass:[NSString class]])
 							continue;
-						if(bFreeOnly)
+						BOOL bFree = NO;
+						id pPricing = pDict[@"pricing"];
+						if([pPricing isKindOfClass:[NSDictionary class]])
 						{
-							id pPricing = pDict[@"pricing"];
-							BOOL bFree = NO;
-							if([pPricing isKindOfClass:[NSDictionary class]])
-							{
-								id pPrompt = pPricing[@"prompt"];
-								id pCompletion = pPricing[@"completion"];
-								double pr = [pPrompt respondsToSelector:@selector(doubleValue)] ? [pPrompt doubleValue] : 1.0;
-								double pc = [pCompletion respondsToSelector:@selector(doubleValue)] ? [pCompletion doubleValue] : 1.0;
-								bFree = (pr == 0.0 && pc == 0.0);
-							}
-							if([pId rangeOfString:@":free"].location != NSNotFound)
-								bFree = YES;
-							if(!bFree)
-								continue;
+							id pPrompt = pPricing[@"prompt"];
+							id pCompletion = pPricing[@"completion"];
+							double pr = [pPrompt respondsToSelector:@selector(doubleValue)] ? [pPrompt doubleValue] : 1.0;
+							double pc = [pCompletion respondsToSelector:@selector(doubleValue)] ? [pCompletion doubleValue] : 1.0;
+							bFree = (pr == 0.0 && pc == 0.0);
 						}
-						[pIds addObject:pId];
+						if([pId rangeOfString:@":free"].location != NSNotFound)
+							bFree = YES;
+						[pAll addObject:pId];
+						if(bFree)
+							[pFree addObject:pId];
 					}
 				}
 				else
@@ -1086,22 +1210,25 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 				}
 			}
 		}
-		[pIds sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+		NSComparator pCmp = ^NSComparisonResult(NSString *a, NSString *b) {
 			return [a caseInsensitiveCompare:b];
-		}];
+		};
+		[pAll sortUsingComparator:pCmp];
+		[pFree sortUsingComparator:pCmp];
+		NSDictionary *pEntry = @{@"all": pAll, @"free": pFree};
 		dispatch_async(dispatch_get_main_queue(), ^{
 			strongSelf.loadingModels = NO;
-			strongSelf.modelsCache[pProvider] = pIds;
+			strongSelf.modelsCache[pProvider] = pEntry;
 			if(![strongSelf.currentProvider isEqualToString:pProvider])
 				return;
-			strongSelf.modelIds = pIds;
-			if(pIds.count == 0)
-				strongSelf.modelStatus = pErrText ? [NSString stringWithFormat:@"Ошибка: %@", pErrText] : @"Бесплатные модели не найдены";
+			[strongSelf reloadSettings];
+			NSArray *pVisible = strongSelf.modelIds;
+			if(pVisible.count == 0)
+				strongSelf.modelStatus = pErrText ? [NSString stringWithFormat:@"Ошибка: %@", pErrText] : @"Модели не найдены";
 			else
 				strongSelf.modelStatus = @"";
-			if([[strongSelf modelForProvider:pProvider] length] == 0 && pIds.count > 0)
-				[[NSUserDefaults standardUserDefaults] setObject:pIds.firstObject forKey:[strongSelf defaultsKey:@"ai.model" provider:pProvider]];
-			strongSelf.modelsCache[pProvider] = pIds;
+			if([[strongSelf modelForProvider:pProvider] length] == 0 && pVisible.count > 0)
+				[[NSUserDefaults standardUserDefaults] setObject:pVisible.firstObject forKey:[strongSelf defaultsKey:@"ai.model" provider:pProvider]];
 			[strongSelf reloadSettings];
 		});
 	}] resume];
