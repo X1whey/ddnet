@@ -2650,6 +2650,7 @@ if(CLIENT)
   )
   set_src(GAME_CLIENT GLOB_RECURSE src/game/client
     # tidy-alphabetical-start
+    ai_avoid.h
     animstate.cpp
     animstate.h
     assets.cpp
