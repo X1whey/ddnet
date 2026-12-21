@@ -1351,7 +1351,7 @@ extern "C" void IosAiAttach(void *pWindow)
 	id<UIApplicationDelegate> pDelegate = [UIApplication sharedApplication].delegate;
 	if([pDelegate respondsToSelector:NSSelectorFromString(@"window")])
 	{
-		UIWindow *pOld = (UIWindow *)[pDelegate valueForKey:@"window"];
+		UIWindow *pOld = (UIWindow *)[(NSObject *)pDelegate valueForKey:@"window"];
 		if([pOld isKindOfClass:[UIWindow class]] && pOld.rootViewController != nil)
 			pNew.rootViewController = pOld.rootViewController;
 	}
