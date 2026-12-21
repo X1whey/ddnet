@@ -8,47 +8,48 @@
 
 #if defined(CONF_PLATFORM_IOS)
 
+inline bool AiIsFreezeTile(int T)
+{
+	return T == TILE_FREEZE || T == TILE_DFREEZE || T == TILE_LFREEZE;
+}
+
 inline bool AiIsFreezeAt(const CCollision *pCol, vec2 Pos)
 {
 	const int Index = pCol->GetPureMapIndex(Pos.x, Pos.y);
 	const int Tile = pCol->GetTileIndex(Index);
 	const int Front = pCol->GetFrontTileIndex(Index);
-	auto IsFreeze = [](int T) { return T == TILE_FREEZE || T == TILE_DFREEZE || T == TILE_LFREEZE; };
-	return IsFreeze(Tile) || IsFreeze(Front);
+	return AiIsFreezeTile(Tile) || AiIsFreezeTile(Front);
 }
 
-inline int AiFreezePenalty(const CCollision *pCol, vec2 Pos, vec2 Vel, int Dir, bool Jump)
+// Checks the tee hitbox (28x28) around its center for freeze tiles.
+inline bool AiTouchesFreeze(const CCollision *pCol, vec2 Pos)
 {
-	vec2 P = Pos;
-	vec2 V = Vel;
-	int Penalty = 0;
-	for(int i = 0; i < 24; i++)
+	static const vec2 s_aSamples[] = {
+		vec2(0.0f, 0.0f),
+		vec2(-14.0f, 0.0f),
+		vec2(14.0f, 0.0f),
+		vec2(0.0f, -14.0f),
+		vec2(0.0f, 14.0f),
+		vec2(-10.0f, -10.0f),
+		vec2(10.0f, -10.0f),
+		vec2(-10.0f, 10.0f),
+		vec2(10.0f, 10.0f),
+	};
+	for(const vec2 &Off : s_aSamples)
 	{
-		const float Target = Dir * 10.0f;
-		if(V.x < Target)
-			V.x = std::min(V.x + 1.3f, Target);
-		else if(V.x > Target)
-			V.x = std::max(V.x - 1.3f, Target);
-		if(Jump && i == 0)
-			V.y = -10.0f;
-		V.y += 0.5f;
-		if(V.y > 12.0f)
-			V.y = 12.0f;
-		P += V;
-		const bool bHit = AiIsFreezeAt(pCol, P) || AiIsFreezeAt(pCol, P + vec2(0.0f, -9.0f)) || AiIsFreezeAt(pCol, P + vec2(0.0f, 9.0f)) || AiIsFreezeAt(pCol, P + vec2(-7.0f, 0.0f)) || AiIsFreezeAt(pCol, P + vec2(7.0f, 0.0f));
-		if(bHit)
-			Penalty += (24 - i);
-		if(Penalty > 100000)
-			break;
+		if(AiIsFreezeAt(pCol, Pos + Off))
+			return true;
 	}
-	return Penalty;
+	return false;
 }
 
+// True when there is any freeze tile near the tee, so the simulation is skipped
+// when it cannot matter.
 inline bool AiNearFreeze(const CCollision *pCol, vec2 Pos)
 {
-	for(int dy = -2; dy <= 2; dy++)
+	for(int dy = -5; dy <= 5; dy++)
 	{
-		for(int dx = -3; dx <= 3; dx++)
+		for(int dx = -7; dx <= 7; dx++)
 		{
 			if(AiIsFreezeAt(pCol, Pos + vec2(dx * 16.0f, dy * 16.0f)))
 				return true;
@@ -57,39 +58,119 @@ inline bool AiNearFreeze(const CCollision *pCol, vec2 Pos)
 	return false;
 }
 
-// Adjusts pInput to steer away from freeze tiles. Returns true when input was changed.
-inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle)
+struct CAiAvoidSim
 {
-	static const int s_aDirs[7] = {0, 0, -1, 1, -1, 1, 0};
-	static const bool s_aJump[7] = {false, true, false, false, true, true, false};
-	const bool bCurJump = (pInput->m_Jump & 1) != 0;
-	int BestPenalty = AiFreezePenalty(pCol, Pos, Vel, pInput->m_Direction, bCurJump);
-	int BestDir = pInput->m_Direction;
-	bool bBestJump = bCurJump;
-	bool bChanged = false;
-	for(int c = 0; c < 7; c++)
+	vec2 m_Pos;
+	vec2 m_Vel;
+	bool m_Grounded;
+	bool m_JumpHeld;
+};
+
+inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool Jump)
+{
+	// Same tuning as src/game/tuning.h with SERVER_TICK_SPEED = 50.
+	const bool Grounded = pCol->IsOnGround(pSim->m_Pos, 28.0f);
+	pSim->m_Vel.y += 0.5f;
+	const float MaxSpeed = Grounded ? 10.0f : (250.0f / 50.0f);
+	const float Accel = Grounded ? (100.0f / 50.0f) : 1.5f;
+	const float Friction = Grounded ? 0.5f : 0.95f;
+	if(Jump && !pSim->m_JumpHeld && Grounded)
+		pSim->m_Vel.y = -13.2f;
+	pSim->m_JumpHeld = Jump;
+	if(Dir < 0)
 	{
-		const int Pen = AiFreezePenalty(pCol, Pos, Vel, s_aDirs[c], s_aJump[c]);
-		if(Pen < BestPenalty)
-		{
-			BestPenalty = Pen;
-			BestDir = s_aDirs[c];
-			bBestJump = s_aJump[c];
-			bChanged = true;
-		}
+		pSim->m_Vel.x -= Accel;
+		if(pSim->m_Vel.x < -MaxSpeed)
+			pSim->m_Vel.x = -MaxSpeed;
 	}
-	if(!bChanged)
-		return false;
-	pInput->m_Direction = BestDir;
-	if(bBestJump)
+	else if(Dir > 0)
 	{
-		*pJumpToggle = !*pJumpToggle;
-		pInput->m_Jump = *pJumpToggle ? 1 : 0;
+		pSim->m_Vel.x += Accel;
+		if(pSim->m_Vel.x > MaxSpeed)
+			pSim->m_Vel.x = MaxSpeed;
 	}
 	else
 	{
-		*pJumpToggle = false;
-		pInput->m_Jump = 0;
+		pSim->m_Vel.x *= Friction;
+	}
+	bool bNewGrounded = false;
+	pCol->MoveBox(&pSim->m_Pos, &pSim->m_Vel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bNewGrounded);
+	pSim->m_Grounded = bNewGrounded;
+}
+
+// Simulates the tee with the user's input, except the first tick uses
+// (Dir, Jump), and returns a penalty (bigger = hits freeze sooner).
+inline int AiAvoidEval(const CCollision *pCol, vec2 Pos, vec2 Vel, bool Grounded, bool UserJump, int UserDir, int Dir, bool Jump)
+{
+	const int Horizon = 45;
+	CAiAvoidSim Sim;
+	Sim.m_Pos = Pos;
+	Sim.m_Vel = Vel;
+	Sim.m_Grounded = Grounded;
+	Sim.m_JumpHeld = UserJump;
+	int Penalty = 0;
+	for(int i = 0; i < Horizon; i++)
+	{
+		const int d = i == 0 ? Dir : UserDir;
+		const bool j = i == 0 ? Jump : UserJump;
+		AiAvoidStep(pCol, &Sim, d, j);
+		if(AiTouchesFreeze(pCol, Sim.m_Pos))
+			Penalty += (Horizon - i) * 10;
+	}
+	return Penalty;
+}
+
+// Adjusts pInput to steer away from freeze tiles. Works together with the
+// player's own input: nothing changes while the current input is safe, and only
+// the tick that would walk into freeze is modified. Returns true when input was
+// changed.
+inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle)
+{
+	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
+	const int UserDir = pInput->m_Direction;
+	const bool UserJump = (pInput->m_Jump & 1) != 0;
+	const int BasePenalty = AiAvoidEval(pCol, Pos, Vel, Grounded, UserJump, UserDir, UserDir, UserJump);
+	if(BasePenalty == 0)
+		return false;
+
+	int BestDir = UserDir;
+	int BestJump = UserJump ? 1 : 0;
+	// Cost breaks ties: keep the user's direction and avoid jumping.
+	int BestCost = 1000000;
+	const int aDirs[3] = {0, -1, 1};
+	for(int Di = 0; Di < 3; Di++)
+	{
+		const int Dir = aDirs[Di];
+		for(int Ji = 0; Ji < 2; Ji++)
+		{
+			const bool Jump = Ji != 0;
+			if(Jump && UserJump)
+				continue;
+			if(Dir == UserDir && Jump == UserJump)
+				continue;
+			const int Pen = AiAvoidEval(pCol, Pos, Vel, Grounded, UserJump, UserDir, Dir, Jump);
+			int Cost = Pen * 1000;
+			if(Dir != UserDir)
+				Cost += Dir == 0 ? 20 : 40;
+			if(Jump != UserJump)
+				Cost += 30;
+			if(Cost < BestCost)
+			{
+				BestCost = Cost;
+				BestDir = Dir;
+				BestJump = Jump ? 1 : 0;
+			}
+		}
+	}
+	if(BestCost >= BasePenalty * 1000)
+		return false;
+	if(BestDir != UserDir)
+		pInput->m_Direction = BestDir;
+	if(BestJump && !UserJump)
+	{
+		// A jump only fires on the rising edge of the input.
+		*pJumpToggle = !*pJumpToggle;
+		pInput->m_Jump = *pJumpToggle ? 1 : 0;
 	}
 	return true;
 }

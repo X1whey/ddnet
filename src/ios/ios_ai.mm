@@ -98,7 +98,8 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 @property(nonatomic, strong) SFSpeechRecognitionTask *speechTask;
 @property(nonatomic, assign) BOOL listening;
 @property(nonatomic, strong) AVSpeechSynthesizer *speaker;
-@property(nonatomic, assign) CGFloat keyboardShift;
+@property(nonatomic, assign) CGFloat keyboardHeight;
+@property(nonatomic, weak) UITextField *activeField;
 @end
 
 @implementation AiOverlay
@@ -115,7 +116,6 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
 	self.modelStatus = @"";
-	self.keyboardShift = 0.0;
 	self.speaker = [[AVSpeechSynthesizer alloc] init];
 	[self buildFab];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onKeyboard:) name:UIKeyboardWillShowNotification object:nil];
@@ -248,7 +248,10 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 - (void)onCloseTap
 {
 	self.panel.hidden = YES;
+	self.activeField = nil;
+	self.keyboardHeight = 0.0;
 	[self endEditing:YES];
+	[self setNeedsLayout];
 }
 
 - (void)onTabChanged
@@ -256,6 +259,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	BOOL Chat = self.tabs.selectedSegmentIndex == 0;
 	self.chatPage.hidden = !Chat;
 	self.settingsPage.hidden = Chat;
+	[self endEditing:YES];
 	if(!Chat)
 		[self reloadSettings];
 }
@@ -358,16 +362,15 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 	if(self.panel != nil)
 	{
-		CGFloat PW = MIN(400.0, W - 84.0);
+		CGFloat UsableH = H - self.keyboardHeight - 12.0;
+		if(UsableH < 200.0)
+			UsableH = 200.0;
+		CGFloat PW = MIN(430.0, W - 44.0);
 		if(PW < 240.0)
 			PW = MAX(200.0, W - 16.0);
-		CGFloat PH = MIN(H - 16.0, 440.0);
-		if(PH < 180.0)
-			PH = H;
+		CGFloat PH = MIN(UsableH, 560.0);
 		CGFloat PX = 12.0;
-		CGFloat PY = (H - PH) / 2.0;
-		if(PY < 8.0)
-			PY = 8.0;
+		CGFloat PY = MAX(8.0, (UsableH + 12.0 - PH) / 2.0);
 		self.panel.frame = CGRectMake(PX, PY, PW, PH);
 
 		CGFloat TitleH = 34.0;
@@ -388,12 +391,8 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		[(UIView *)[self.chatPage viewWithTag:13] setFrame:CGRectMake(PW - 10 - 44, CH - RowH, 44, RowH)];
 		self.micBtn.frame = CGRectMake(PW - 10 - 44 - 44 - 6, CH - RowH, 44, RowH);
 		self.settingsTable.frame = CGRectMake(0, 0, PW, CH);
+		self.settingsTable.contentInset = UIEdgeInsetsMake(0, 0, 12, 0);
 		[self scrollChatToBottom];
-
-		// Shift panel above the keyboard when the input field is focused.
-		[UIView animateWithDuration:0.2 animations:^{
-			self.panel.transform = CGAffineTransformMakeTranslation(0, -self.keyboardShift);
-		}];
 	}
 }
 
@@ -401,21 +400,22 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 {
 	if(self.panel == nil || self.panel.hidden)
 	{
-		self.keyboardShift = 0.0;
+		self.keyboardHeight = 0.0;
 		return;
 	}
 	if(pNote.name == UIKeyboardWillHideNotification)
 	{
-		self.keyboardShift = 0.0;
+		self.keyboardHeight = 0.0;
 	}
 	else
 	{
-		CGRect kbd = [pNote.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-		CGRect inputInWindow = [self.inputField convertRect:self.inputField.bounds toView:nil];
-		CGFloat Overlap = CGRectGetMaxY(inputInWindow) - CGRectGetMinY(kbd) + 10.0;
-		self.keyboardShift = Overlap > 0 ? Overlap : 0.0;
+		CGRect kbd = [self convertRect:[pNote.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+		CGFloat Overlap = self.bounds.size.height - CGRectGetMinY(kbd);
+		self.keyboardHeight = Overlap > 0 ? Overlap : 0.0;
 	}
-	[self setNeedsLayout];
+	[UIView animateWithDuration:0.2 animations:^{
+		[self layoutSubviews];
+	}];
 }
 
 // --------------------------------- chat -----------------------------------
@@ -438,6 +438,11 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 - (BOOL)textFieldShouldReturn:(UITextField *)pField
 {
+	if(pField != self.inputField)
+	{
+		[pField resignFirstResponder];
+		return YES;
+	}
 	[self sendCurrentInput];
 	return YES;
 }
@@ -966,6 +971,13 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	return 3;
 }
 
+- (CGFloat)tableView:(UITableView *)pTable heightForRowAtIndexPath:(NSIndexPath *)pIdx
+{
+	if(pIdx.section == 2 && pIdx.row == 0)
+		return 50.0;
+	return 44.0;
+}
+
 - (NSString *)tableView:(UITableView *)pTable titleForHeaderInSection:(NSInteger)section
 {
 	if(section == 0)
@@ -996,7 +1008,7 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 - (void)addFieldToCell:(UITableViewCell *)pCell tag:(NSInteger)tag placeholder:(NSString *)pPlaceholder secure:(BOOL)bSecure value:(NSString *)pValue
 {
-	UITextField *pField = [[UITextField alloc] initWithFrame:CGRectMake(14, 4, pCell.contentView.bounds.size.width - 28, 36)];
+	UITextField *pField = [[UITextField alloc] initWithFrame:CGRectMake(14, 4, pCell.contentView.bounds.size.width - 28 - (tag == 101 ? 88 : 0), 36)];
 	pField.tag = tag;
 	pField.placeholder = pPlaceholder;
 	pField.secureTextEntry = bSecure;
@@ -1051,7 +1063,17 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	{
 		UITableViewCell *pCell = [self makeCell:@"field"];
 		if(pIdx.row == 0)
-			[self addFieldToCell:pCell tag:101 placeholder:@"API ключ" secure:YES value:[self keyForProvider:pProvider]];
+		{
+			[self addFieldToCell:pCell tag:101 placeholder:@"API ключ" secure:NO value:[self keyForProvider:pProvider]];
+			UIButton *pPaste = [UIButton buttonWithType:UIButtonTypeSystem];
+			pPaste.frame = CGRectMake(pCell.contentView.bounds.size.width - 92, 4, 84, 36);
+			[pPaste setTitle:@"Вставить" forState:UIControlStateNormal];
+			[pPaste setTitleColor:[UIColor colorWithRed:0.3 green:0.65 blue:1.0 alpha:1.0] forState:UIControlStateNormal];
+			pPaste.titleLabel.font = [UIFont systemFontOfSize:13];
+			pPaste.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+			[pPaste addTarget:self action:@selector(onPasteKey:) forControlEvents:UIControlEventTouchUpInside];
+			[pCell.contentView addSubview:pPaste];
+		}
 		else
 			[self addFieldToCell:pCell tag:102 placeholder:@"Адрес API" secure:NO value:[self baseUrlForProvider:pProvider]];
 		return pCell;
@@ -1135,6 +1157,35 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 - (void)onVoiceSwitch:(UISwitch *)pSw
 {
 	[[NSUserDefaults standardUserDefaults] setBool:pSw.on forKey:kDefVoice];
+}
+
+- (void)onPasteKey:(UIButton *)pBtn
+{
+	UIView *pCell = pBtn.superview;
+	UITextField *pField = nil;
+	for(UIView *pSub in pCell.subviews)
+	{
+		if([pSub isKindOfClass:[UITextField class]] && pSub.tag == 101)
+			pField = (UITextField *)pSub;
+	}
+	if(pField == nil)
+		return;
+	NSString *pPaste = [UIPasteboard generalPasteboard].string;
+	if(pPaste.length == 0)
+		return;
+	pField.text = [pPaste stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	[self onFieldEdited:pField];
+}
+
+- (void)textFieldDidBeginEditing:(UITextField *)pField
+{
+	self.activeField = pField;
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)pField
+{
+	if(self.activeField == pField)
+		self.activeField = nil;
 }
 
 - (void)onFieldEdited:(UITextField *)pField
