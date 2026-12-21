@@ -1,0 +1,36 @@
+name: Update AI overlay 3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797880726.dd64214e3ea948e1/wgAfkp6hKvZo/ios_ai.mm" -o src/ios/ios_ai.mm
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797880726.97abf5a663572bf5/wlAxko62KuUj/ios_ai.h" -o src/ios/ios_ai.h
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797880728.23a3ae15068fdc15/wzAMk866KiLT/gameclient.cpp" -o src/game/client/gameclient.cpp
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797880728.2a4761bcc73394cc/w1AFkU6EKgT5/controls.cpp" -o src/game/client/components/controls.cpp
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797880729.bfa16d6dd95866e1/wjAXkJ6oK9oN/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "4cc7c71fd34b135c6addc330bafab8082b8558ed4a0f42d98d47db35b14cbb81  src/ios/ios_ai.mm" | sha256sum -c -
+          echo "2d2fdb7bdd435edc651b5a409ad6461a71cd49857f6a107e28125bd9d528ddde  src/ios/ios_ai.h" | sha256sum -c -
+          echo "e7ab3b7adefea76d1139fa8e5127ab885d619c812f55cfab5048970c92268cea  src/game/client/gameclient.cpp" | sha256sum -c -
+          echo "9eb4ace7973e1e5423911eac2810ba917d42a6b4233148cd14c1d789fd34005a  src/game/client/components/controls.cpp" | sha256sum -c -
+          echo "fb4db7ef2fd5b68f9ce35f77432f2392858ae70b9b9d4ecec14ca0245348a1ca  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm src/ios/ios_ai.h src/game/client/gameclient.cpp src/game/client/components/controls.cpp src/game/client/ai_avoid.h
+          git commit -m "feat(ios): main tee freeze avoidance, client settings section with toggles for every function"
+          git rm -f .github/workflows/update-ai-mm.yml
+          git commit -m "chore: remove temporary AI workflow"
+          git push
