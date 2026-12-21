@@ -1,0 +1,48 @@
+name: Build DDNet for iOS (Intel)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-13
+
+    env:
+      CARGO_HTTP_MULTIPLEXING: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Prepare macOS
+        run: |
+          xcodebuild -version
+          rustup target add aarch64-apple-ios
+          rustup target add aarch64-apple-ios-sim
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2.9.2
+        with:
+          workspaces: ./
+
+      - name: Build iOS simulator app
+        run: |
+          scripts/ios/cmake_ios.sh sim-arm64 DDNet org.ddnet.client Debug build-ios-sim
+
+      - name: Build iOS device app
+        run: |
+          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+
+      - name: Package IPA
+        run: |
+          mkdir -p artifacts Payload
+          cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
+          zip -qry artifacts/DDNet.ipa Payload
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: ddnet-ios-intel
+          path: artifacts
