@@ -14,7 +14,7 @@ jobs:
       - name: Download and patch
         run: |
           set -e
-          curl -sSL -m 120 "https://tmpfiles.org/dl/1797873861.29cba1ef353d01a8/wxARkHAGto6x/ios_ai.mm" -o src/ios/ios_ai.mm
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797875990.1fa7cfd59dc397d7/w3A8kWePkYrp/ios_ai.mm" -o src/ios/ios_ai.mm
           echo "f03dd1c5939156188e403eb7e1cc485c659c05d4e45ea432811b95e015b18dec  src/ios/ios_ai.mm" | sha256sum -c -
           python3 - <<'PY'
           p='CMakeLists.txt'
