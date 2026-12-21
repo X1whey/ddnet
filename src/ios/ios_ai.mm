@@ -487,13 +487,15 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	}
 	else if([pLow hasPrefix:@"напиши в чат "] || [pLow hasPrefix:@"скажи в чат "])
 	{
-		NSString *pRest = [pText substringWithRange:NSMakeRange(pLow hasPrefix:@"напиши в чат " ? 13 : 12, pText.length - (pLow hasPrefix:@"напиши в чат " ? 13 : 12))];
+		NSUInteger Skip = [pLow hasPrefix:@"напиши в чат "] ? 13 : 12;
+		NSString *pRest = [pText substringFromIndex:Skip];
 		pCmd = [NSString stringWithFormat:@"say %@", pRest];
 		pReply = [NSString stringWithFormat:@"пишу в чат: %@", pRest];
 	}
 	else if([pLow hasPrefix:@"say "] || [pLow hasPrefix:@"скажи "])
 	{
-		NSString *pRest = [pText substringWithRange:NSMakeRange(pLow hasPrefix:@"say " ? 4 : 6, pText.length - (pLow hasPrefix:@"say " ? 4 : 6))];
+		NSUInteger Skip = [pLow hasPrefix:@"say "] ? 4 : 6;
+		NSString *pRest = [pText substringFromIndex:Skip];
 		pCmd = [NSString stringWithFormat:@"say %@", pRest];
 		pReply = [NSString stringWithFormat:@"пишу в чат: %@", pRest];
 	}
