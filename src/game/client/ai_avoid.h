@@ -500,6 +500,123 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 	return true;
 }
 
+// Kinetix / KRX style greedy avoid: score single actions by how many ticks the
+// tee survives, then pick the action with the longest life.
+inline bool AiKInDanger(const CCollision *pCol, vec2 Pos, int Tick, bool bProjectiles, bool bLasers, bool bUltra)
+{
+	if(AiInDanger(pCol, Pos, Tick, bProjectiles, bLasers))
+		return true;
+	if(bUltra && AiNearPlayer(Pos, 22.0f))
+		return true;
+	return false;
+}
+
+inline int AiKLife(const CCollision *pCol, const CAiAvoidSim &Base, int Dir, bool Jump, bool Hook, vec2 Aim, int Ticks, bool bProjectiles, bool bLasers, bool bUltra)
+{
+	CAiAvoidSim Sim = Base;
+	for(int i = 0; i < Ticks; i++)
+	{
+		AiAvoidStep(pCol, &Sim, Dir, Jump, Hook, Aim);
+		if(AiKInDanger(pCol, Sim.m_Pos, Sim.m_Tick, bProjectiles, bLasers, bUltra))
+			return i;
+	}
+	return 9999;
+}
+
+inline bool AiKDecide(const CCollision *pCol, const CAiAvoidSim &Base, int UserDir, bool UserJump, bool UserHook, vec2 UserAim, int Mode, bool bProjectiles, bool bLasers, CAiPlanNode *pBest)
+{
+	// Mode 1 = Kinetix Base, Mode 2 = KRX Ultra.
+	const int CheckTicks = Mode == 2 ? 40 : 26;
+	const int KickTicks = 26;
+	const bool bUltra = Mode == 2;
+	const int ReturnLife = AiKLife(pCol, Base, UserDir, UserJump, UserHook, UserAim, KickTicks, bProjectiles, bLasers, bUltra);
+	if(ReturnLife == 9999)
+		return false;
+
+	struct CKAction
+	{
+		int m_Dir;
+		bool m_Jump;
+		bool m_Hook;
+		vec2 m_Aim;
+		int m_Life;
+	};
+	CKAction Best = {UserDir, false, UserHook, UserAim, ReturnLife};
+	static const int s_aOrder[6][2] = {{0, 0}, {0, 1}, {1, 0}, {-1, 0}, {1, 1}, {-1, 1}};
+	for(int A = 0; A < 6; A++)
+	{
+		const int D = s_aOrder[A][0];
+		const bool H = s_aOrder[A][1] != 0;
+		if(H && UserHook)
+			continue;
+		const int Life = AiKLife(pCol, Base, D, false, H, UserAim, CheckTicks, bProjectiles, bLasers, bUltra);
+		if(Life > Best.m_Life)
+		{
+			Best.m_Dir = D;
+			Best.m_Jump = false;
+			Best.m_Hook = H;
+			Best.m_Aim = UserAim;
+			Best.m_Life = Life;
+			if(Life == 9999)
+				break;
+		}
+	}
+	// KRX Ultra also tries jumping.
+	if(bUltra && Best.m_Life < 9999)
+	{
+		for(int A = 0; A < 3; A++)
+		{
+			const int D = A - 1;
+			const int Life = AiKLife(pCol, Base, D, true, UserHook, UserAim, CheckTicks, bProjectiles, bLasers, bUltra);
+			if(Life > Best.m_Life)
+			{
+				Best.m_Dir = D;
+				Best.m_Jump = true;
+				Best.m_Hook = UserHook;
+				Best.m_Aim = UserAim;
+				Best.m_Life = Life;
+				if(Life == 9999)
+					break;
+			}
+		}
+	}
+	// Aim sweep: look for a hook target around the mouse aim.
+	if(Best.m_Life < 9999 && !UserHook)
+	{
+		const int AimAngles = Mode == 2 ? 24 : 12;
+		const float Fov = Mode == 2 ? 2.0f * pi : pi * 0.5f;
+		const float BaseAngle = (UserAim.x == 0.0f && UserAim.y == 0.0f) ? (-pi * 0.5f) : angle(UserAim);
+		for(int I = 0; I < AimAngles; I++)
+		{
+			const float Ang = BaseAngle - Fov * 0.5f + Fov * ((float)I + 0.5f) / (float)AimAngles;
+			const vec2 Aim(cosf(Ang), sinf(Ang));
+			for(int D = -1; D <= 1; D++)
+			{
+				const int Life = AiKLife(pCol, Base, D, false, true, Aim, CheckTicks, bProjectiles, bLasers, bUltra);
+				if(Life > Best.m_Life)
+				{
+					Best.m_Dir = D;
+					Best.m_Jump = false;
+					Best.m_Hook = true;
+					Best.m_Aim = Aim;
+					Best.m_Life = Life;
+					if(Life == 9999)
+						break;
+				}
+			}
+			if(Best.m_Life == 9999)
+				break;
+		}
+	}
+	if(Best.m_Dir == UserDir && !Best.m_Jump && Best.m_Hook == UserHook)
+		return false;
+	pBest->m_FirstDir = Best.m_Dir;
+	pBest->m_FirstJump = Best.m_Jump ? 1 : 0;
+	pBest->m_FirstHook = Best.m_Hook ? 1 : 0;
+	pBest->m_FirstAim = Best.m_Aim;
+	return true;
+}
+
 // Searches input sequences for the next ticks (direction, jump and hook) with
 // the real movement physics, so the tee can escape freeze, lasers and bad
 // situations. It keeps the user's input whenever that is safe.
@@ -674,6 +791,46 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 			s_LastDir = BestDir;
 			s_LastDirAge = 4;
 		}
+		return true;
+	}
+
+	const int AvoidMode = IosAiGetInt(3);
+	if(AvoidMode >= 1)
+	{
+		CAiPlanNode KBest;
+		if(!AiKDecide(pCol, BaseSim, UserDir, UserJump, UserHook, UserAim, AvoidMode, bProjectiles, bLasers, &KBest))
+			return false;
+		if(KBest.m_FirstDir != UserDir)
+		{
+			s_ForcedDir = true;
+			s_ForcedDirFrom = UserDir;
+			s_ForcedDirTo = KBest.m_FirstDir;
+			pInput->m_Direction = KBest.m_FirstDir;
+		}
+		if(KBest.m_FirstJump != 0 && !UserJump)
+		{
+			s_ForcedJump = true;
+			s_ForcedJumpFrom = pInput->m_Jump;
+			pInput->m_Jump = 1;
+			*pJumpToggle = true;
+		}
+		else if(KBest.m_FirstJump == 0 && UserJump)
+			pInput->m_Jump = 0;
+		if(KBest.m_FirstHook != 0 && HookIdle)
+		{
+			s_ForcedHook = true;
+			s_ForcedHookFrom = pInput->m_Hook;
+			s_ForcedTargetFromX = pInput->m_TargetX;
+			s_ForcedTargetFromY = pInput->m_TargetY;
+			pInput->m_Hook = 1;
+			pInput->m_TargetX = (int)(KBest.m_FirstAim.x * 100.0f);
+			pInput->m_TargetY = (int)(KBest.m_FirstAim.y * 100.0f);
+			s_RescuePhase = 1;
+			s_RescueAim = KBest.m_FirstAim;
+			s_RescueTicks = 0;
+		}
+		s_LastDir = pInput->m_Direction;
+		s_LastDirAge = 4;
 		return true;
 	}
 

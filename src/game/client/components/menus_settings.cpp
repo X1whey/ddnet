@@ -415,7 +415,7 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	CUIRect Button;
 	const bool Russian = IosAiGetInt(1) == 1;
 	const int L = Russian ? 1 : 0;
-	static CButtonContainer s_aAIButtons[16];
+	static CButtonContainer s_aAIButtons[20];
 
 	MainView.HSplitTop(30.0f, &Button, &MainView);
 	Ui()->DoLabel(&Button, Russian ? "ИИ-помощник" : "AI assistant", 22.0f, TEXTALIGN_ML);
@@ -432,7 +432,25 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 		if(DoButton_Menu(&s_aAIButtons[12], aBuf, 0, &Button))
 			IosAiSetInt(1, (LangChoice + 1) % 3);
 	}
-	MainView.HSplitTop(6.0f, nullptr, &MainView);
+	MainView.HSplitTop(10.0f, nullptr, &MainView);
+	// Avoid engine: planner, Kinetix, KRX Ultra.
+	{
+		static const char *s_apModeNames[2][3] = {
+			{"Avoid: Planner", "Avoid: Kinetix", "Avoid: KRX Ultra"},
+			{"Авоид: Планер", "Авоид: Kinetix", "Авоид: KRX Ultra"}};
+		const int CurrentMode = IosAiGetInt(3);
+		MainView.HSplitTop(22.0f, &Button, &MainView);
+		Ui()->DoLabel(&Button, Russian ? "Движок авоида" : "Avoid engine", 12.0f, TEXTALIGN_ML);
+		for(int i = 0; i < 3; i++)
+		{
+			MainView.HSplitTop(26.0f, &Button, &MainView);
+			char aBuf[64];
+			str_format(aBuf, sizeof(aBuf), "%s%s", s_apModeNames[L][i], CurrentMode == i ? "  [x]" : "");
+			if(DoButton_Menu(&s_aAIButtons[16 + i], aBuf, 0, &Button))
+				IosAiSetInt(3, i);
+		}
+		MainView.HSplitTop(6.0f, nullptr, &MainView);
+	}
 
 	static const char *s_apFlags[2][7] = {
 		{"Avoid freeze (dummy)", "Avoid freeze (main)", "Use hook in avoid", "Avoid lasers and death", "Avoid projectiles", "Free models only", "Fast commands"},

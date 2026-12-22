@@ -1613,6 +1613,14 @@ extern "C" int IosAiGetInt(int Index)
 			Value = 0;
 		return (int)Value;
 	}
+	if(Index == 3)
+	{
+		// Avoid engine: 0 = planner, 1 = Kinetix, 2 = KRX Ultra.
+		NSInteger Value = [pDefaults integerForKey:@"ai.avoid.mode"];
+		if(Value < 0 || Value > 2)
+			Value = 1;
+		return (int)Value;
+	}
 	return 0;
 }
 
@@ -1626,5 +1634,11 @@ extern "C" void IosAiSetInt(int Index, int Value)
 		if(Value < 0 || Value > 2)
 			Value = 0;
 		[pDefaults setInteger:Value forKey:kDefLang];
+	}
+	else if(Index == 3)
+	{
+		if(Value < 0 || Value > 2)
+			Value = 0;
+		[pDefaults setInteger:Value forKey:@"ai.avoid.mode"];
 	}
 }
