@@ -87,6 +87,31 @@ inline bool AiBotSafeStep(const CCollision *pCol, vec2 Pos, int Dir)
 	return !AiTouchesFreeze(pCol, Pos + vec2((float)Dir * 12.0f, 0.0f));
 }
 
+// True when the rope line from the enemy to the bot crosses freeze or spikes,
+// so pulling the enemy toward the bot throws them into it.
+inline bool AiBotPullHitsGoal(const CCollision *pCol, vec2 EnemyPos, vec2 BotPos)
+{
+	const vec2 Line = BotPos - EnemyPos;
+	const float Len = length(Line);
+	if(Len < 40.0f)
+		return false;
+	const vec2 Dir = Line / Len;
+	for(float T = 22.0f; T < Len - 22.0f; T += 10.0f)
+	{
+		if(AiIsFreezeAt(pCol, EnemyPos + Dir * T))
+			return true;
+	}
+	return false;
+}
+
+// Predicts the enemy position a little ahead so the hook leads moving targets.
+inline vec2 AiBotLeadPos(const CAiPlayer &P, const CCharacterCore &Core, float Time)
+{
+	vec2 Pos = P.m_Pos + P.m_Vel * Time;
+	(void)Core;
+	return Pos;
+}
+
 // Block bot: hooks the enemy, drags them into freeze/spikes and finishes with
 // the hammer. It only fights the nicks from the target list and anyone who
 // hooks the bot. It never fires a gun.
@@ -147,7 +172,7 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		return false;
 	}
 
-	const vec2 TargetPos = pTarget->m_Pos + pTarget->m_Vel * 1.0f;
+	const vec2 TargetPos = AiBotLeadPos(*pTarget, Core, 4.0f);
 	vec2 Delta = TargetPos - Core.m_Pos;
 	if(Delta.x == 0.0f && Delta.y == 0.0f)
 		Delta = vec2(1.0f, 0.0f);
@@ -177,17 +202,37 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 
 	if(bHolding)
 	{
-		// Drag the grabbed enemy into the goal: stand on the far side of the goal
-		// so the rope pulls the enemy through the freeze tile.
-		vec2 Want;
-		if(bGoal)
-			Want = Goal + GoalDir * 34.0f;
-		else
-			Want = Core.m_Pos + (Core.m_Pos - TargetPos); // pull away from the enemy
-		if(Want.x > Core.m_Pos.x + 8.0f)
-			Dir = 1;
-		else if(Want.x < Core.m_Pos.x - 8.0f)
-			Dir = -1;
+		// Hold the rope stretched and pick the step (left, stand, right) whose
+		// rope line from the enemy to the new bot position crosses the goal tile.
+		const float Step = 14.0f;
+		float BestScore = -1e9f;
+		for(int d = -1; d <= 1; d++)
+		{
+			const vec2 Cand = Core.m_Pos + vec2((float)d * Step, 0.0f);
+			if(AiTouchesFreeze(pCol, Cand))
+				continue;
+			const float CandDist = distance(TargetPos, Cand);
+			float Score = 0.0f;
+			if(bGoal)
+			{
+				if(AiBotPullHitsGoal(pCol, TargetPos, Cand))
+					Score += 1000.0f;
+				if(CandDist > 310.0f)
+					Score -= (CandDist - 310.0f);
+				else if(CandDist < 80.0f)
+					Score -= (80.0f - CandDist) * 3.0f;
+			}
+			else
+			{
+				// Without a goal keep the rope stretched, pulling the enemy toward us.
+				Score = CandDist;
+			}
+			if(Score > BestScore)
+			{
+				BestScore = Score;
+				Dir = d;
+			}
+		}
 		Hook = 1;
 	}
 	else
@@ -208,8 +253,9 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		else if(HookState == HOOK_IDLE)
 		{
 			// Throw only when the hook reaches the enemy, nothing solid is in the way
-			// and the bot already stands on the goal side.
-			if(Dist > 50.0f && Dist < 360.0f && WDist < 90.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+			// and the bot already stands on the goal side of the enemy.
+			const bool bRightSide = !bGoal || dot(Core.m_Pos - TargetPos, GoalDir) > 0.0f;
+			if(Dist > 50.0f && Dist < 360.0f && (WDist < 110.0f || bRightSide) && bRightSide && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
 				Hook = 1;
 		}
 		else
