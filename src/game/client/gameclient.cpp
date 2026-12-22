@@ -55,6 +55,7 @@
 #if defined(CONF_PLATFORM_IOS)
 #include <ios/ios_ai.h>
 #include <game/client/ai_avoid.h>
+#include <game/client/laser_data.h>
 #endif
 
 #include <engine/client/checksum.h>
@@ -540,6 +541,27 @@ void CGameClient::OnDummySwap()
 
 int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 {
+#if defined(CONF_PLATFORM_IOS)
+	{
+		// Collect active freeze lasers from the snapshot for the freeze avoider.
+		std::vector<CAiLaser> vLasers;
+		const int NumItems = Client()->SnapNumItems(IClient::SNAP_CURRENT);
+		for(int Index = 0; Index < NumItems; Index++)
+		{
+			const IClient::CSnapItem Item = Client()->SnapGetItem(IClient::SNAP_CURRENT, Index);
+			if(Item.m_Type != NETOBJTYPE_LASER && Item.m_Type != NETOBJTYPE_DDNETLASER)
+				continue;
+			const CLaserData Data = ExtractLaserInfo(Item.m_Type, Item.m_pData, nullptr, nullptr);
+			if(Data.m_Type != LASERTYPE_FREEZE)
+				continue;
+			CAiLaser L;
+			L.m_From = Data.m_From;
+			L.m_To = Data.m_To;
+			vLasers.push_back(L);
+		}
+		AiLaserList().swap(vLasers);
+	}
+#endif
 	if(!Dummy)
 	{
 		return m_Controls.SnapInput(pData);
@@ -565,7 +587,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			{
 				const CCharacterCore &Core = m_aClients[DummyId].m_Predicted;
 				const CCollision *pCol = Collision();
-				if(AiNearFreeze(pCol, Core.m_Pos))
+				if(AiNearFreeze(pCol, Core.m_Pos) || AiNearLaser(Core.m_Pos))
 				{
 					static bool s_JumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState != 0);

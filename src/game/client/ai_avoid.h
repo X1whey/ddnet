@@ -2,6 +2,7 @@
 #define GAME_CLIENT_AI_AVOID_H
 
 #include <cmath>
+#include <vector>
 #include <base/vmath.h>
 #include <generated/protocol.h>
 #include <game/collision.h>
@@ -100,8 +101,44 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 }
 
 // Returns true when the tee hitbox is on or very close to a freeze tile.
+struct CAiLaser
+{
+	vec2 m_From;
+	vec2 m_To;
+};
+
+inline std::vector<CAiLaser> &AiLaserList()
+{
+	static std::vector<CAiLaser> s_aLasers;
+	return s_aLasers;
+}
+
+inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
+{
+	const vec2 AB = B - A;
+	const float Len2 = dot(AB, AB);
+	float T = Len2 > 0.0001f ? dot(P - A, AB) / Len2 : 0.0f;
+	if(T < 0.0f)
+		T = 0.0f;
+	else if(T > 1.0f)
+		T = 1.0f;
+	return distance(P, A + AB * T);
+}
+
+inline bool AiNearLaser(vec2 Pos)
+{
+	for(const CAiLaser &L : AiLaserList())
+	{
+		if(AiPointSegmentDist(Pos, L.m_From, L.m_To) < 20.0f)
+			return true;
+	}
+	return false;
+}
+
 inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 {
+	if(AiNearLaser(Pos))
+		return true;
 	if(AiTouchesFreeze(pCol, Pos))
 		return true;
 	// One pixel lookahead on every side so the reaction happens right at the
@@ -138,6 +175,22 @@ inline int AiFreezeAwayDir(const CCollision *pCol, vec2 Pos)
 			{
 				Sum += Dx > 0.0f ? 2 : (Dx < 0.0f ? -2 : 0);
 			}
+		}
+	}
+	for(const CAiLaser &L : AiLaserList())
+	{
+		const vec2 AB = L.m_To - L.m_From;
+		const float Len2 = dot(AB, AB);
+		float T = Len2 > 0.0001f ? dot(Pos - L.m_From, AB) / Len2 : 0.0f;
+		if(T < 0.0f)
+			T = 0.0f;
+		else if(T > 1.0f)
+			T = 1.0f;
+		const vec2 Q = L.m_From + AB * T;
+		if(distance(Pos, Q) < 64.0f)
+		{
+			const float Dx = Pos.x - Q.x;
+			Sum += Dx >= 0.0f ? 3 : -3;
 		}
 	}
 	return Sum > 0 ? 1 : (Sum < 0 ? -1 : 0);
