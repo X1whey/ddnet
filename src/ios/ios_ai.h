@@ -31,6 +31,10 @@ void IosAiOpenPanel(void);
 void IosAiSetFlag(int Flag, int Value);
 int IosAiGetFlag(int Flag);
 
+/** Integer AI settings: 0 = avoid horizon in ticks. */
+int IosAiGetInt(int Index);
+void IosAiSetInt(int Index, int Value);
+
 #ifdef __cplusplus
 }
 #endif

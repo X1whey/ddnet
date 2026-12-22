@@ -12,6 +12,7 @@
 #if defined(CONF_PLATFORM_IOS)
 
 extern "C" int IosAiGetFlag(int Flag);
+extern "C" int IosAiGetInt(int Index);
 
 inline bool AiIsFreezeTile(int T)
 {
@@ -253,7 +254,7 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	pSim->m_Tick++;
 }
 
-inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0)
+inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0, bool bProjectiles = true)
 {
 	float Cost = 0.0f;
 	static const vec2 s_aProbe[] = {
@@ -271,7 +272,8 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0)
 		if(Dist < 48.0f)
 			Cost += (48.0f - Dist) * 0.8f;
 	}
-	Cost += AiProjectileCost(Pos, Tick);
+	if(bProjectiles)
+		Cost += AiProjectileCost(Pos, Tick);
 	return Cost;
 }
 
@@ -385,7 +387,7 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 							Child.m_Cost += 100000 * (Horizon - Depth);
 						else
 						{
-							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick);
+							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bProjectiles);
 							Child.m_Cost += (int)(Danger * (Horizon - Depth) * 0.5f);
 						}
 						if(Dir != UserDir)
@@ -453,9 +455,14 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	const bool UserJump = (pInput->m_Jump & 1) != 0;
 	const bool UserHook = (pInput->m_Hook & 1) != 0;
 	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
-	const int Horizon = 14;
+	int Horizon = IosAiGetInt(0);
+	if(Horizon < 8)
+		Horizon = 8;
+	else if(Horizon > 20)
+		Horizon = 20;
 	const int BeamWidth = 20;
 	const bool bUseHook = IosAiGetFlag(4) != 0;
+	const bool bProjectiles = IosAiGetFlag(6) != 0;
 
 	CAiAvoidSim BaseSim;
 	BaseSim.m_Pos = Pos;

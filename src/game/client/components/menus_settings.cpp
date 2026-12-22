@@ -417,8 +417,8 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	Ui()->DoLabel(&Button, "AI assistant", 22.0f, TEXTALIGN_ML);
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 	static CButtonContainer s_aAIButtons[8];
-	const char *apFlags[6] = {"Avoid freeze (dummy)", "Avoid freeze (main)", "Use hook in avoid", "Avoid lasers and death", "Free models only", "Fast commands"};
-	for(int i = 0; i < 6; i++)
+	const char *apFlags[7] = {"Avoid freeze (dummy)", "Avoid freeze (main)", "Use hook in avoid", "Avoid lasers and death", "Avoid projectiles", "Free models only", "Fast commands"};
+	for(int i = 0; i < 7; i++)
 	{
 		MainView.HSplitTop(26.0f, &Button, &MainView);
 		if(DoButton_CheckBox(&s_aAIButtons[i], apFlags[i], IosAiGetFlag(i), &Button))
@@ -426,8 +426,22 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 		MainView.HSplitTop(4.0f, nullptr, &MainView);
 	}
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
+	MainView.HSplitTop(24.0f, &Button, &MainView);
+	Ui()->DoLabel(&Button, "Reaction", 12.0f, TEXTALIGN_ML);
+	static const int s_aHorizon[3] = {10, 14, 18};
+	static const char *s_apNames[3] = {"Low", "Normal", "High"};
+	const int CurrentHorizon = IosAiGetInt(0);
+	for(int i = 0; i < 3; i++)
+	{
+		MainView.HSplitTop(26.0f, &Button, &MainView);
+		char aBuf[32];
+		str_format(aBuf, sizeof(aBuf), "%s%s", s_apNames[i], CurrentHorizon == s_aHorizon[i] ? "  [x]" : "");
+		if(DoButton_Menu(&s_aAIButtons[9 + i], aBuf, 0, &Button))
+			IosAiSetInt(0, s_aHorizon[i]);
+	}
+	MainView.HSplitTop(10.0f, nullptr, &MainView);
 	MainView.HSplitTop(28.0f, &Button, &MainView);
-	if(DoButton_Menu(&s_aAIButtons[6], "Open AI chat", 0, &Button))
+	if(DoButton_Menu(&s_aAIButtons[8], "Open AI chat", 0, &Button))
 		IosAiOpenPanel();
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 	MainView.HSplitTop(24.0f, &Button, &MainView);

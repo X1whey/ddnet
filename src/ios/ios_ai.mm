@@ -1466,6 +1466,9 @@ extern "C" void IosAiSetFlag(int Flag, int Value)
 	else if(Flag == 3) pKey = kDefFastCommands;
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
+	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
+	else if(Flag == 4) pKey = @"ai.avoid.hook";
+	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey != nil)
 		[pDefaults setBool:Value != 0 forKey:pKey];
 }
@@ -1480,7 +1483,30 @@ extern "C" int IosAiGetFlag(int Flag)
 	else if(Flag == 3) pKey = kDefFastCommands;
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
+	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
+	else if(Flag == 4) pKey = @"ai.avoid.hook";
+	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey == nil)
 		return 0;
 	return [pDefaults boolForKey:pKey] ? 1 : 0;
+}
+
+extern "C" int IosAiGetInt(int Index)
+{
+	NSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+	if(Index == 0)
+	{
+		NSInteger Value = [pDefaults integerForKey:@"ai.avoid.horizon"];
+		if(Value < 8 || Value > 20)
+			Value = 14;
+		return (int)Value;
+	}
+	return 0;
+}
+
+extern "C" void IosAiSetInt(int Index, int Value)
+{
+	NSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+	if(Index == 0)
+		[pDefaults setInteger:Value forKey:@"ai.avoid.horizon"];
 }
