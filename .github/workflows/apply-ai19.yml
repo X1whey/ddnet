@@ -1,0 +1,28 @@
+name: apply-ai19
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ai19.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          PAGE=$(curl -sSL https://tmpfiles.org/wcAMkqGhqFbg/ai19.b64)
+          URL=$(echo "$PAGE" | grep -o '/dl/[^"]*ai19.b64' | head -1)
+          echo "url: $URL"
+          curl -sSL "https://tmpfiles.org$URL" -o /tmp/ai19.b64
+          base64 -d /tmp/ai19.b64 > /tmp/ai19.patch
+          git apply --whitespace=nowarn /tmp/ai19.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src
+          git commit -m "feat(ai): bilingual RU/EN AI tab, language switch, lasers/projectiles toggles work"
+          git rm .github/workflows/apply-ai19.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
