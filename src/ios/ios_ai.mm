@@ -1415,9 +1415,7 @@ extern "C" void IosAiBotTargetName(char *pBuf, int Size)
 	NSString *pName = [[NSUserDefaults standardUserDefaults] stringForKey:@"ai.bot.target"];
 	if(pName.length == 0)
 		return;
-	const char *pUtf8 = [pName UTF8String];
-	if(pUtf8 != nullptr)
-		str_copy(pBuf, pUtf8, Size);
+	[pName getCString:pBuf maxLength:(NSUInteger)Size encoding:NSUTF8StringEncoding];
 }
 
 extern "C" void IosAiSetBotTarget(const char *pName)
