@@ -1,6 +1,7 @@
 #ifndef GAME_CLIENT_AI_AVOID_H
 #define GAME_CLIENT_AI_AVOID_H
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 #include <base/vmath.h>
@@ -100,49 +101,12 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	pSim->m_Grounded = bNewGrounded;
 }
 
-// Returns true when the tee hitbox is on or very close to a freeze tile.
-struct CAiLaser
-{
-	vec2 m_From;
-	vec2 m_To;
-};
-
-inline std::vector<CAiLaser> &AiLaserList()
-{
-	static std::vector<CAiLaser> s_aLasers;
-	return s_aLasers;
-}
-
-inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
-{
-	const vec2 AB = B - A;
-	const float Len2 = dot(AB, AB);
-	float T = Len2 > 0.0001f ? dot(P - A, AB) / Len2 : 0.0f;
-	if(T < 0.0f)
-		T = 0.0f;
-	else if(T > 1.0f)
-		T = 1.0f;
-	return distance(P, A + AB * T);
-}
-
-inline bool AiNearLaser(vec2 Pos)
-{
-	for(const CAiLaser &L : AiLaserList())
-	{
-		if(AiPointSegmentDist(Pos, L.m_From, L.m_To) < 20.0f)
-			return true;
-	}
-	return false;
-}
-
 inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 {
 	if(AiNearLaser(Pos))
 		return true;
 	if(AiTouchesFreeze(pCol, Pos))
 		return true;
-	// One pixel lookahead on every side so the reaction happens right at the
-	// border of the freeze zone instead of several tiles early.
 	static const vec2 s_aEdge[] = {
 		vec2(-15.0f, 0.0f), vec2(15.0f, 0.0f), vec2(0.0f, -15.0f), vec2(0.0f, 15.0f),
 	};
@@ -154,51 +118,31 @@ inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 	return false;
 }
 
-// Direction (in x) away from the nearest freeze tile, so the escape moves out
-// of the zone instead of just anywhere.
-inline int AiFreezeAwayDir(const CCollision *pCol, vec2 Pos)
+struct CAiPlanNode
 {
-	int Sum = 0;
-	for(int dy = -2; dy <= 2; dy++)
-	{
-		for(int dx = -2; dx <= 2; dx++)
-		{
-			const vec2 Tile = vec2((floorf(Pos.x / 32.0f) + dx) * 32.0f + 16.0f, (floorf(Pos.y / 32.0f) + dy) * 32.0f + 16.0f);
-			if(!AiIsFreezeAt(pCol, Tile))
-				continue;
-			const float Dx = Pos.x - Tile.x;
-			if(Dx > 4.0f)
-				Sum++;
-			else if(Dx < -4.0f)
-				Sum--;
-			if(fabsf(Pos.y - Tile.y) < 32.0f)
-			{
-				Sum += Dx > 0.0f ? 2 : (Dx < 0.0f ? -2 : 0);
-			}
-		}
-	}
-	for(const CAiLaser &L : AiLaserList())
-	{
-		const vec2 AB = L.m_To - L.m_From;
-		const float Len2 = dot(AB, AB);
-		float T = Len2 > 0.0001f ? dot(Pos - L.m_From, AB) / Len2 : 0.0f;
-		if(T < 0.0f)
-			T = 0.0f;
-		else if(T > 1.0f)
-			T = 1.0f;
-		const vec2 Q = L.m_From + AB * T;
-		if(distance(Pos, Q) < 64.0f)
-		{
-			const float Dx = Pos.x - Q.x;
-			Sum += Dx >= 0.0f ? 3 : -3;
-		}
-	}
-	return Sum > 0 ? 1 : (Sum < 0 ? -1 : 0);
+	vec2 m_Pos;
+	vec2 m_Vel;
+	bool m_Grounded;
+	bool m_JumpHeld;
+	int m_FirstDir;
+	int m_FirstJump;
+	int m_Cost;
+	int m_Dev;
+};
+
+inline int AiPlanScore(const CAiPlanNode &N)
+{
+	return N.m_Cost * 64 + N.m_Dev;
 }
 
-// Runs the next tick with the user's input. Returns true only when that tick
-// touches freeze: the whole reaction is decided on the very tick before the
-// tee would enter the freeze zone, never earlier.
+inline bool AiPlanBetter(const CAiPlanNode &A, const CAiPlanNode &B)
+{
+	return AiPlanScore(A) < AiPlanScore(B);
+}
+
+// Searches input sequences for the next ticks (dir + jump) with the real
+// movement physics, so the tee can escape freeze even when one tick is not
+// enough. It keeps the user's input whenever that is safe.
 inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle, bool bHooked)
 {
 	// Undo the previous tick's override if the game still carries it, so the
@@ -216,69 +160,92 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	s_ForcedJump = false;
 	if(bHooked)
 		return false;
+
 	const int UserDir = pInput->m_Direction;
 	const bool UserJump = (pInput->m_Jump & 1) != 0;
+	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
+	const int Horizon = 12;
+	const int BeamWidth = 20;
 
-	// Where the tee ends up on the next tick if nothing is changed.
-	CAiAvoidSim Next;
-	Next.m_Pos = Pos;
-	Next.m_Vel = Vel;
-	Next.m_Grounded = pCol->IsOnGround(Pos, 28.0f);
-	Next.m_JumpHeld = UserJump;
-	AiAvoidStep(pCol, &Next, UserDir, UserJump);
-	if(!AiAtFreezeEdge(pCol, Next.m_Pos))
-		return false;
-
-	// The next tick enters freeze. Try every input for this tick and pick the
-	// one that leaves the freeze zone fastest with the smallest deviation.
-	int BestCost = 1000000;
-	int BestDir = UserDir;
-	bool BestJump = UserJump;
-	const int AwayDir = AiFreezeAwayDir(pCol, Pos);
-	const int aDirs[3] = {0, -1, 1};
-	for(int Di = 0; Di < 3; Di++)
+	// Is the user's own input safe for the whole horizon? Then do nothing.
 	{
-		for(int Ji = 0; Ji < 2; Ji++)
+		CAiAvoidSim Sim;
+		Sim.m_Pos = Pos;
+		Sim.m_Vel = Vel;
+		Sim.m_Grounded = Grounded;
+		Sim.m_JumpHeld = UserJump;
+		bool bSafe = true;
+		for(int i = 0; i < Horizon && bSafe; i++)
 		{
-			const int Dir = aDirs[Di];
-			const bool Jump = Ji != 0;
-			if(Jump && UserJump)
-				continue;
-			CAiAvoidSim Sim;
-			Sim.m_Pos = Pos;
-			Sim.m_Vel = Vel;
-			Sim.m_Grounded = pCol->IsOnGround(Pos, 28.0f);
-			Sim.m_JumpHeld = UserJump;
-			// This tick uses the candidate, the next 8 ticks keep the user input.
-			AiAvoidStep(pCol, &Sim, Dir, Jump);
-			int FreezeTicks = 0;
-			int FirstHit = 0;
-			for(int i = 0; i < 9; i++)
+			AiAvoidStep(pCol, &Sim, UserDir, UserJump);
+			if(AiAtFreezeEdge(pCol, Sim.m_Pos))
+				bSafe = false;
+		}
+		if(bSafe)
+			return false;
+	}
+
+	std::vector<CAiPlanNode> vBeam;
+	CAiPlanNode Root;
+	Root.m_Pos = Pos;
+	Root.m_Vel = Vel;
+	Root.m_Grounded = Grounded;
+	Root.m_JumpHeld = UserJump;
+	Root.m_FirstDir = UserDir;
+	Root.m_FirstJump = UserJump ? 1 : 0;
+	Root.m_Cost = 0;
+	Root.m_Dev = 0;
+	vBeam.push_back(Root);
+
+	static const int s_aDirs[3] = {0, -1, 1};
+	for(int Depth = 0; Depth < Horizon; Depth++)
+	{
+		std::vector<CAiPlanNode> vNext;
+		vNext.reserve(vBeam.size() * 6);
+		for(const CAiPlanNode &Node : vBeam)
+		{
+			for(int Di = 0; Di < 3; Di++)
 			{
-				if(i > 0)
-					AiAvoidStep(pCol, &Sim, UserDir, UserJump);
-				if(AiAtFreezeEdge(pCol, Sim.m_Pos))
+				for(int Ji = 0; Ji < 2; Ji++)
 				{
-					FreezeTicks++;
-					if(FirstHit == 0)
-						FirstHit = i + 1;
+					const int Dir = s_aDirs[Di];
+					const bool Jump = Ji != 0;
+					CAiPlanNode Child = Node;
+					CAiAvoidSim Sim;
+					Sim.m_Pos = Node.m_Pos;
+					Sim.m_Vel = Node.m_Vel;
+					Sim.m_Grounded = Node.m_Grounded;
+					Sim.m_JumpHeld = Node.m_JumpHeld;
+					AiAvoidStep(pCol, &Sim, Dir, Jump);
+					Child.m_Pos = Sim.m_Pos;
+					Child.m_Vel = Sim.m_Vel;
+					Child.m_Grounded = Sim.m_Grounded;
+					Child.m_JumpHeld = Sim.m_JumpHeld;
+					if(Depth == 0)
+					{
+						Child.m_FirstDir = Dir;
+						Child.m_FirstJump = Jump ? 1 : 0;
+					}
+					if(AiAtFreezeEdge(pCol, Sim.m_Pos))
+						Child.m_Cost += 100000 * (Horizon - Depth);
+					if(Dir != UserDir)
+						Child.m_Dev += Dir == 0 ? 1 : 3;
+					if(Jump != UserJump)
+						Child.m_Dev += 2;
+					vNext.push_back(Child);
 				}
 			}
-			int Cost = FreezeTicks * 10000 + (FirstHit ? (10 - FirstHit) * 500 : 0);
-			if(Dir != AwayDir && Dir != 0)
-				Cost += 15;
-			if(Dir != UserDir)
-				Cost += Dir == 0 ? 30 : 60;
-			if(Jump != UserJump)
-				Cost += 40;
-			if(Cost < BestCost)
-			{
-				BestCost = Cost;
-				BestDir = Dir;
-				BestJump = Jump;
-			}
 		}
+		std::sort(vNext.begin(), vNext.end(), AiPlanBetter);
+		if((int)vNext.size() > BeamWidth)
+			vNext.resize(BeamWidth);
+		vBeam.swap(vNext);
 	}
+	if(vBeam.empty())
+		return false;
+	const CAiPlanNode &Best = vBeam.front();
+	const int BestDir = Best.m_FirstDir;
+	const bool BestJump = Best.m_FirstJump != 0;
 	if(BestDir == UserDir && BestJump == UserJump)
 		return false;
 	if(BestDir != UserDir)
@@ -290,7 +257,6 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	}
 	if(BestJump && !UserJump)
 	{
-		// A jump only fires on the rising edge of the input.
 		s_ForcedJump = true;
 		s_ForcedJumpFrom = pInput->m_Jump;
 		pInput->m_Jump = 1;
