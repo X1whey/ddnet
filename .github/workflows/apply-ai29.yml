@@ -1,0 +1,28 @@
+name: apply-ai29
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ai29.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          PAGE=$(curl -sSL https://tmpfiles.org/wLAn4ylEXcvD/ai29.b64)
+          URL=$(echo "$PAGE" | grep -o '/dl/[^\"]*ai29.b64' | head -1)
+          echo "url: $URL"
+          curl -sSL "https://tmpfiles.org$URL" -o /tmp/ai29.b64
+          base64 -d /tmp/ai29.b64 > /tmp/ai29.patch
+          git apply --whitespace=nowarn /tmp/ai29.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src
+          git commit -m "fix(avoid): hook releases after pull, no random hooking, return to safe zone"
+          git rm -f .github/workflows/apply-ai29.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
