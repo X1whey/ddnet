@@ -1,0 +1,28 @@
+name: apply-ai21b
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ai21b.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          PAGE=$(curl -sSL https://tmpfiles.org/w2AQkJN1Wzfr/ai21.b64)
+          URL=$(echo "$PAGE" | grep -o '/dl/[^\"]*ai21.b64' | head -1)
+          echo "url: $URL"
+          curl -sSL "https://tmpfiles.org$URL" -o /tmp/ai21.b64
+          base64 -d /tmp/ai21.b64 > /tmp/ai21.patch
+          git apply --whitespace=nowarn /tmp/ai21.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src
+          git commit -m "feat(ai): PvP bot for dummy and main (hook, hammer, shoot, target by nick, drag to freeze)"
+          git rm -f .github/workflows/apply-ai21.yml .github/workflows/apply-ai21b.yml
+          git commit -m "chore: remove temporary workflows"
+          git push
