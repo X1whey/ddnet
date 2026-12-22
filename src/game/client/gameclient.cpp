@@ -652,7 +652,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 					m_DummyInput.m_Fire = 0;
 				}
 				s_DummyBotWasOn = bBotOn;
-				if(!bBotOn && IosAiDummyAvoidFreeze() && (AiAtFreezeEdge(pCol, Core.m_Pos, 0, IosAiGetFlag(5) != 0) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
+				if(!bBotOn && IosAiDummyAvoidFreeze())
 				{
 					static bool s_JumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);

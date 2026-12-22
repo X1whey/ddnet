@@ -379,7 +379,7 @@ int CControls::SnapInput(int *pData)
 					m_aInputData[g_Config.m_ClDummy].m_Fire = 0;
 				}
 				s_MainBotWasOn = bBotOn;
-				if(!bBotOn && IosAiMainAvoidFreeze() && (AiAtFreezeEdge(pCol, Core.m_Pos, 0, IosAiGetFlag(5) != 0) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
+				if(!bBotOn && IosAiMainAvoidFreeze())
 				{
 					static bool s_MainJumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);

@@ -110,7 +110,7 @@ inline float AiPlayerCost(vec2 Pos, int Tick)
 		const vec2 At = P.m_Pos + P.m_Vel * (float)Tick;
 		const float Dist = distance(Pos, At);
 		if(Dist < 34.0f)
-			Cost += (34.0f - Dist) * 1.5f;
+			Cost += (34.0f - Dist) * 6.0f;
 	}
 	return Cost;
 }
@@ -144,19 +144,20 @@ inline float AiProjectileCost(vec2 Pos, int Tick)
 	{
 		const vec2 At = P.m_Pos + P.m_Vel * (float)Tick;
 		const float Dist = distance(Pos, At);
-		if(Dist < 26.0f)
-			Cost += 120.0f;
-		else if(Dist < 44.0f)
-			Cost += (44.0f - Dist) * 2.0f;
+		if(Dist < 24.0f)
+			Cost += 5000.0f;
+		else if(Dist < 46.0f)
+			Cost += (46.0f - Dist) * 40.0f;
 	}
 	return Cost;
 }
 
-inline bool AiNearProjectile(vec2 Pos, float Radius)
+inline bool AiNearProjectile(vec2 Pos, float Radius, int Tick = 0)
 {
 	for(const CAiProjectile &P : AiProjectileList())
 	{
-		if(distance(Pos, P.m_Pos) < Radius)
+		const vec2 At = P.m_Pos + P.m_Vel * (float)Tick;
+		if(distance(Pos, At) < Radius)
 			return true;
 	}
 	return false;
@@ -171,6 +172,19 @@ inline bool AiNearLaser(vec2 Pos, float Radius = 20.0f, int Tick = 0)
 		if(AiPointSegmentDist(Pos, From, To) < Radius)
 			return true;
 	}
+	return false;
+}
+
+// Real danger right now: freeze under the hitbox, a laser through it, or a projectile close.
+// Mere closeness to freeze tiles is not danger, so one tile wide corridors stay calm.
+inline bool AiInDanger(const CCollision *pCol, vec2 Pos, int Tick, bool bProjectiles, bool bLasers)
+{
+	if(AiTouchesFreeze(pCol, Pos))
+		return true;
+	if(bLasers && AiNearLaser(Pos, 20.0f, Tick))
+		return true;
+	if(bProjectiles && AiNearProjectile(Pos, 22.0f, Tick))
+		return true;
 	return false;
 }
 
@@ -317,7 +331,7 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0, bool b
 {
 	float Cost = 0.0f;
 	if(AiTouchesFreeze(pCol, Pos))
-		Cost += 1000.0f;
+		Cost += 1000000.0f;
 	static const vec2 s_aProbe[] = {
 		vec2(28.0f, 0.0f), vec2(-28.0f, 0.0f), vec2(0.0f, 28.0f), vec2(0.0f, -28.0f),
 		vec2(20.0f, 20.0f), vec2(-20.0f, 20.0f), vec2(20.0f, -20.0f), vec2(-20.0f, -20.0f),
@@ -332,8 +346,10 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0, bool b
 		for(const CAiLaser &L : AiLaserList())
 		{
 			const float Dist = AiPointSegmentDist(Pos, L.m_From + L.m_Vel * (float)Tick, L.m_To + L.m_Vel * (float)Tick);
-			if(Dist < 48.0f)
-				Cost += (48.0f - Dist) * 0.8f;
+			if(Dist < 26.0f)
+				Cost += 4000.0f;
+			else if(Dist < 52.0f)
+				Cost += (52.0f - Dist) * 40.0f;
 		}
 	}
 	Cost += AiPlayerCost(Pos, Tick);
@@ -367,11 +383,11 @@ struct CAiPlanNode
 	int m_FirstJump;
 	int m_FirstHook;
 	vec2 m_FirstAim;
-	int m_Cost;
+	long long m_Cost;
 	int m_Dev;
 };
 
-inline int AiPlanScore(const CAiPlanNode &N)
+inline long long AiPlanScore(const CAiPlanNode &N)
 {
 	return N.m_Cost * 64 + N.m_Dev;
 }
@@ -386,7 +402,7 @@ inline bool AiPlanBetter(const CAiPlanNode &A, const CAiPlanNode &B)
 inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, vec2 UserAim, bool bAllowHook, bool bProjectiles, bool bLasers, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
 {
 	static const int s_aDirs[3] = {0, -1, 1};
-	const int AimCount = 16;
+	const int AimCount = 24;
 
 	std::vector<CAiPlanNode> vBeam;
 	CAiPlanNode Root;
@@ -412,7 +428,7 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 					bool aHook[33];
 					vec2 aAim[33];
 					int HookCount = 1;
-					if(Depth == 0 && bAllowHook && Node.m_Sim.m_HookState == HOOK_IDLE)
+					if(Depth <= 2 && bAllowHook && Node.m_Sim.m_HookState == HOOK_IDLE)
 					{
 						for(int A = 0; A < AimCount; A++)
 						{
@@ -424,12 +440,21 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 						aAim[AimCount] = vec2(0.0f, 0.0f);
 						HookCount = AimCount + 1;
 					}
+					else if(Node.m_Sim.m_HookState == HOOK_FLYING || Node.m_Sim.m_HookState == HOOK_GRABBED)
+					{
+						// Both: keep holding the hook, and let it go.
+						aHook[0] = true;
+						aAim[0] = Node.m_Sim.m_HookState == HOOK_GRABBED ? vec2(0.0f, 0.0f) : UserAim;
+						if(aAim[0].x == 0.0f && aAim[0].y == 0.0f)
+							aAim[0] = vec2(0.0f, -1.0f);
+						aHook[1] = false;
+						aAim[1] = vec2(0.0f, 0.0f);
+						HookCount = 2;
+					}
 					else
 					{
-						aHook[0] = Node.m_Sim.m_HookState == HOOK_FLYING || Node.m_Sim.m_HookState == HOOK_GRABBED;
-						aAim[0] = Node.m_Sim.m_HookState == HOOK_GRABBED ? vec2(0.0f, 0.0f) : UserAim;
-						if(aHook[0] && aAim[0].x == 0.0f && aAim[0].y == 0.0f)
-							aAim[0] = vec2(0.0f, -1.0f);
+						aHook[0] = false;
+						aAim[0] = vec2(0.0f, 0.0f);
 					}
 					for(int Hi = 0; Hi < HookCount; Hi++)
 					{
@@ -444,19 +469,21 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 							Child.m_FirstHook = aHook[Hi] ? 1 : 0;
 							Child.m_FirstAim = aAim[Hi];
 						}
-						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(Child.m_Sim.m_Pos, 22.0f)))
-							Child.m_Cost += 100000 * (Horizon - Depth);
+						if(AiInDanger(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bProjectiles, bLasers))
+						{
+							// Dying early is worse than dying late.
+							Child.m_Cost += 5000000 + 200000 * (Horizon - Depth);
+						}
 						else
 						{
-							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bProjectiles, bLasers);
-							Child.m_Cost += (int)(Danger * (Horizon - Depth) * 0.5f);
+							Child.m_Cost += (long long)AiDangerCost(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bProjectiles, bLasers);
 						}
 						if(Dir != UserDir)
-							Child.m_Dev += Dir == 0 ? 1 : 3;
+							Child.m_Dev += 1;
 						if(Jump != UserJump)
-							Child.m_Dev += 2;
+							Child.m_Dev += 1;
 						if(Dir != LastDir)
-							Child.m_Dev += 8;
+							Child.m_Dev += 2;
 						vNext.push_back(Child);
 					}
 				}
@@ -537,18 +564,18 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 			UserAim = vec2((float)pInput->m_TargetX / AimLen, (float)pInput->m_TargetY / AimLen);
 	}
 	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
+	// Look far ahead: 0.5 s on ground and about 1 s in the air.
 	int Horizon = IosAiGetInt(0);
 	if(Horizon < 8)
 		Horizon = 8;
 	else if(Horizon > 20)
 		Horizon = 20;
+	Horizon *= 3;
 	if(!Grounded)
-	{
-		Horizon += 8;
-		if(Horizon > 32)
-			Horizon = 32;
-	}
-	const int BeamWidth = 24;
+		Horizon += 24;
+	if(Horizon > 96)
+		Horizon = 96;
+	const int BeamWidth = 40;
 	const bool bUseHook = IosAiGetFlag(4) != 0;
 	const bool bLasers = IosAiGetFlag(5) != 0;
 	const bool bProjectiles = IosAiGetFlag(6) != 0;
@@ -577,9 +604,23 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 			s_RescueAim = Len > 0.001f ? (HookPos - Pos) / Len : vec2(0.0f, -1.0f);
 		}
 		const bool bSafeNow = Grounded && !AiAtFreezeEdge(pCol, Pos, 0, bLasers) && !(bProjectiles && AiNearProjectile(Pos, 30.0f));
+		// Does holding this hook pull the tee into danger? Then let go right away.
+		bool bPullBad = false;
+		{
+			CAiAvoidSim T = BaseSim;
+			for(int i = 0; i < 14; i++)
+			{
+				AiAvoidStep(pCol, &T, UserDir, UserJump, true, s_RescueAim);
+				if(AiInDanger(pCol, T.m_Pos, T.m_Tick, bProjectiles, bLasers))
+				{
+					bPullBad = true;
+					break;
+				}
+			}
+		}
 		// Release in every case that must end the rescue: safe on ground, hook
-		// hangs too long and only holds the tee, or it never grabbed anything.
-		const bool bLetGo = bSafeNow || (SimHook == HOOK_GRABBED && s_RescueTicks >= 40) || (SimHook == HOOK_FLYING && s_RescueTicks >= 14);
+		// pulls into danger, hangs too long and only holds the tee, or it never grabbed anything.
+		const bool bLetGo = bSafeNow || bPullBad || (SimHook == HOOK_GRABBED && s_RescueTicks >= 40) || (SimHook == HOOK_FLYING && s_RescueTicks >= 14);
 		if(bLetGo)
 		{
 			pInput->m_Hook = 0;
@@ -606,7 +647,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 		for(int i = 0; i < Horizon && bSafe; i++)
 		{
 			AiAvoidStep(pCol, &UserSim, UserDir, UserJump, true, s_RescueAim);
-			if(AiAtFreezeEdge(pCol, UserSim.m_Pos, UserSim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(UserSim.m_Pos, 22.0f)))
+			if(AiInDanger(pCol, UserSim.m_Pos, UserSim.m_Tick, bProjectiles, bLasers))
 				bSafe = false;
 		}
 		if(bSafe)
@@ -643,7 +684,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 		for(int i = 0; i < Horizon && bSafe; i++)
 		{
 			AiAvoidStep(pCol, &Sim, UserDir, UserJump, UserHook, UserAim);
-			if(AiAtFreezeEdge(pCol, Sim.m_Pos, Sim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(Sim.m_Pos, 22.0f)))
+			if(AiInDanger(pCol, Sim.m_Pos, Sim.m_Tick, bProjectiles, bLasers))
 				bSafe = false;
 		}
 		if(bSafe)
@@ -654,20 +695,15 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	}
 
 	if(s_LastDirAge <= 0)
-		s_LastDir = UserDir;
-	CAiPlanNode Best;
-	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
-		return false;
-	if(Best.m_Cost > 5000 && bUseHook && HookIdle && !Grounded && s_RescueCooldown == 0)
 	{
-		// No safe plan without the hook: try firing it in 32 directions.
-		CAiPlanNode BestHook;
-		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, true, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, BestHook))
-		{
-			if(AiPlanScore(BestHook) < AiPlanScore(Best))
-				Best = BestHook;
-		}
+		s_LastDir = UserDir;
+		s_LastDirAge = 0;
 	}
+	const int DevLastDir = s_LastDirAge > 0 ? s_LastDir : UserDir;
+	CAiPlanNode Best;
+	const bool bAllowHook = bUseHook && HookIdle && s_RescueCooldown == 0;
+	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, bAllowHook, bProjectiles, bLasers, DevLastDir, Horizon, BeamWidth, Best))
+		return false;
 	const int BestDir = Best.m_FirstDir;
 	const bool BestJump = Best.m_FirstJump != 0;
 	const bool BestHookFire = Best.m_FirstHook != 0 && !UserHook && HookIdle;
