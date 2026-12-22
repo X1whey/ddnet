@@ -1,0 +1,32 @@
+name: Fix avoid lasers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898856.67eb775800ff9885/wdA7kLT3xr1w/ai_avoid.h" -o src/game/client/ai_avoid.h
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898857.4adcb8d4aaaa351f/wcACkjTbx6Rr/gameclient.cpp" -o src/game/client/gameclient.cpp
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898857.7a8aa618708280bc/wfAAkbTkxbFq/controls.cpp" -o src/game/client/components/controls.cpp
+          echo "adbc77fd1b80f281bb82c10c9de8300afb3d6f982a2bc4829bb6f30f4194b916  src/game/client/ai_avoid.h" | sha256sum -c -
+          echo "46db84826b04ef53e9517f54420eafbef75671952a1f60a99987dd8282329d6f  src/game/client/gameclient.cpp" | sha256sum -c -
+          echo "7a2062cd7f8380af8a5c279432b76b53f63f47df4e9ff33d0c0d1923467f4ae0  src/game/client/components/controls.cpp" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/ai_avoid.h src/game/client/gameclient.cpp src/game/client/components/controls.cpp
+          git commit -m "feat(avoid): detect freeze lasers from snapshot"
+          git rm -f .github/workflows/fix-avoid3.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
