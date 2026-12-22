@@ -1,0 +1,31 @@
+name: Avoid death tiles and toggles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797907918.f15d611cf658beb2/wwANkrWsxJMM/patch_flags.py" -o /tmp/patch_flags.py
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797907919.1406089ed569d9a6/wZAAkgWhxuUi/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "a4576e0ad7fe1ed1fc51263d87a81491c4ecce5878247fc4239dcaa3adfa1fc9  /tmp/patch_flags.py" | sha256sum -c -
+          echo "20feeaddb497af5e565f3e04371bcd6338ed9cb26179eac67dba2e99e92a17aa  src/game/client/ai_avoid.h" | sha256sum -c -
+          python3 /tmp/patch_flags.py
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A
+          git commit -m "feat(avoid): death tiles, hook and laser toggles in AI settings"
+          git rm -f .github/workflows/fix-avoid10.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
