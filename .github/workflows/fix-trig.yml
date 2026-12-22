@@ -1,0 +1,32 @@
+name: Avoid perf triggers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797911475.1d4ae504e6f034b7/w3Axk4yFgY5G/ai_avoid.h" -o src/game/client/ai_avoid.h
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797911476.b73388819e1e552d/wKAVkYyGgOWF/gameclient.cpp" -o src/game/client/gameclient.cpp
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797911476.161a26908f5f71d2/wdA1khyRgG7g/controls.cpp" -o src/game/client/components/controls.cpp
+          echo "141835b967f78274323fd96c455c2c684d7661ce82b34c6898a9c021c932c4c5  src/game/client/ai_avoid.h" | sha256sum -c -
+          echo "67fd13eea0806685274888aa8aeac00cbaefe2966e8c38a2bf0b0ba367a2d2bd  src/game/client/gameclient.cpp" | sha256sum -c -
+          echo "c40a5a68d126bc01eb07c86b4f40de58b142895f17f6b7dc14d7be88a739fc3d  src/game/client/components/controls.cpp" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A
+          git commit -m "perf(avoid): narrower reaction triggers to cut per-tick work"
+          git rm -f .github/workflows/fix-trig.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
