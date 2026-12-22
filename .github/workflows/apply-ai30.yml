@@ -1,0 +1,28 @@
+name: apply-ai30
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ai30.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          PAGE=$(curl -sSL https://tmpfiles.org/w9Ag4YlyFeVx/ai30.b64)
+          URL=$(echo "$PAGE" | grep -o '/dl/[^\"]*ai30.b64' | head -1)
+          echo "url: $URL"
+          curl -sSL "https://tmpfiles.org$URL" -o /tmp/ai30.b64
+          base64 -d /tmp/ai30.b64 > /tmp/ai30.patch
+          git apply --whitespace=nowarn /tmp/ai30.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src .github/workflows/ddnet-ios-github.yml
+          git commit -m "fix(ai): bot attacker for dummy, reset input, auto gun, lighter avoid, prompt, macos-14 fallback"
+          git rm -f .github/workflows/apply-ai30.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
