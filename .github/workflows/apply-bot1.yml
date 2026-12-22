@@ -1,0 +1,24 @@
+name: apply-bot1
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-bot1.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply bot only patch
+        run: |
+          set -e
+          curl -sL -o /tmp/bot1.patch "https://tmpfiles.org/dl/1797982710.bbcabd053e545465/wCAe47MB7bel/bot1.patch"
+          git apply --whitespace=nowarn /tmp/bot1.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src/game/client/components/controls.cpp src/game/client/gameclient.cpp src/game/client/components/menus_settings.cpp
+          git commit -m "refactor(client): remove avoid and AI chat, leave only bot"
+          git rm -q .github/workflows/apply-bot1.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
