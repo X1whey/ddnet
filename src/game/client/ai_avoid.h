@@ -497,6 +497,9 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	static int s_RescuePhase = 0;
 	static vec2 s_RescueAim = vec2(0.0f, 0.0f);
 	static int s_RescueTicks = 0;
+	static int s_RescueCooldown = 0;
+	if(s_RescueCooldown > 0)
+		s_RescueCooldown--;
 
 	if(s_ForcedDir && pInput->m_Direction == s_ForcedDirTo)
 		pInput->m_Direction = s_ForcedDirFrom;
@@ -562,22 +565,41 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	BaseSim.m_HookTick = 0;
 	BaseSim.m_Tick = 0;
 
-	// Active rescue: keep the hook held and steer away from danger.
+	// Active rescue: hold the hook only while it flies or pulls, and let go as
+	// soon as the tee is in a safe spot (or the hook did not help in time).
 	if(s_RescuePhase > 0)
 	{
-		s_ForcedHook = true;
-		s_ForcedHookFrom = pInput->m_Hook;
-		s_ForcedTargetFromX = pInput->m_TargetX;
-		s_ForcedTargetFromY = pInput->m_TargetY;
-		// Hold the hook key down for as long as it flies or hangs on a tile.
-		pInput->m_Hook = 1;
 		s_RescueTicks++;
 		if(s_RescueAim.x == 0.0f && s_RescueAim.y == 0.0f)
 		{
 			const float Len = length(HookPos - Pos);
 			s_RescueAim = Len > 0.001f ? (HookPos - Pos) / Len : vec2(0.0f, -1.0f);
 		}
+		const bool bSafeNow = Grounded && !AiAtFreezeEdge(pCol, Pos, 0, bLasers) && !(bProjectiles && AiNearProjectile(Pos, 30.0f));
+		// Release in every case that must end the rescue: safe on ground, hook
+		// hangs too long and only holds the tee, or it never grabbed anything.
+		const bool bLetGo = bSafeNow || (SimHook == HOOK_GRABBED && s_RescueTicks >= 40) || (SimHook == HOOK_FLYING && s_RescueTicks >= 14);
+		if(bLetGo)
+		{
+			pInput->m_Hook = 0;
+			pInput->m_TargetX = s_ForcedTargetFromX;
+			pInput->m_TargetY = s_ForcedTargetFromY;
+			s_ForcedHook = false;
+			s_RescuePhase = 0;
+			s_RescueTicks = 0;
+			s_RescueAim = vec2(0.0f, 0.0f);
+			s_RescueCooldown = 50;
+			return true;
+		}
+		s_ForcedHook = true;
+		s_ForcedHookFrom = pInput->m_Hook;
+		s_ForcedTargetFromX = pInput->m_TargetX;
+		s_ForcedTargetFromY = pInput->m_TargetY;
+		pInput->m_Hook = 1;
+		pInput->m_TargetX = (int)(s_RescueAim.x * 100.0f);
+		pInput->m_TargetY = (int)(s_RescueAim.y * 100.0f);
 
+		// Hold the hook while flying or pulling: steer away from danger.
 		CAiAvoidSim UserSim = BaseSim;
 		bool bSafe = true;
 		for(int i = 0; i < Horizon && bSafe; i++)
@@ -586,20 +608,8 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 			if(AiAtFreezeEdge(pCol, UserSim.m_Pos, UserSim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(UserSim.m_Pos, 22.0f)))
 				bSafe = false;
 		}
-		const bool bSafeNow = !AiAtFreezeEdge(pCol, Pos, 0, bLasers) && Grounded;
-		if(SimHook == 2 && bSafe && bSafeNow)
-		{
-			// Safe on ground: release the hook.
-			pInput->m_Hook = 0;
-			pInput->m_TargetX = s_ForcedTargetFromX;
-			pInput->m_TargetY = s_ForcedTargetFromY;
-			s_ForcedHook = false;
-			s_RescuePhase = 0;
-			s_RescueTicks = 0;
-			return true;
-		}
 		if(bSafe)
-			return false;
+			return true;
 		CAiPlanNode Best;
 		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
 		{
@@ -647,7 +657,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	CAiPlanNode Best;
 	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
 		return false;
-	if(Best.m_Cost > 0 && bUseHook && HookIdle)
+	if(Best.m_Cost > 5000 && bUseHook && HookIdle && !Grounded && s_RescueCooldown == 0)
 	{
 		// No safe plan without the hook: try firing it in 32 directions.
 		CAiPlanNode BestHook;
