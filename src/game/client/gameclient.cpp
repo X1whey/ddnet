@@ -55,6 +55,7 @@
 #if defined(CONF_PLATFORM_IOS)
 #include <ios/ios_ai.h>
 #include <game/client/ai_avoid.h>
+#include <game/client/ai_bot.h>
 #include <game/client/laser_data.h>
 #endif
 
@@ -602,6 +603,8 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				CAiPlayer Player;
 				Player.m_Pos = m_aClients[i].m_Predicted.m_Pos;
 				Player.m_Vel = m_aClients[i].m_Predicted.m_Vel;
+				Player.m_Frozen = m_aClients[i].m_DeepFrozen || m_aClients[i].m_LiveFrozen;
+				str_copy(Player.m_aName, m_aClients[i].m_aName);
 				vPlayers.push_back(Player);
 			}
 		}
@@ -633,6 +636,8 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			{
 				const CCharacterCore &Core = m_aClients[DummyId].m_Predicted;
 				const CCollision *pCol = Collision();
+				if(IosAiGetFlag(7) != 0)
+					AiBotStep(pCol, Core, &m_DummyInput, true);
 				if(AiNearFreeze(pCol, Core.m_Pos) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f)))
 				{
 					static bool s_JumpToggle = false;

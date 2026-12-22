@@ -129,7 +129,7 @@ static NSString *AiBaseUrl(NSString *pBase)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES, kDefLang: @0}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES, @"ai.bot": @NO, @"ai.bot.main": @NO, @"ai.bot.target": @"", kDefLang: @0}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -551,6 +551,29 @@ static NSString *AiBaseUrl(NSString *pBase)
 	{
 		pCmd = @"disconnect";
 		pReply = @"отключаюсь от сервера";
+	}
+	else if([pLow hasPrefix:@"цель "] || [pLow hasPrefix:@"target "] || [pLow hasPrefix:@"бот "] || [pLow hasPrefix:@"bot "])
+	{
+		NSUInteger Skip = 5;
+		if([pLow hasPrefix:@"цель "]) Skip = 5;
+		else if([pLow hasPrefix:@"target "]) Skip = 7;
+		else if([pLow hasPrefix:@"бот "]) Skip = 4;
+		else if([pLow hasPrefix:@"bot "]) Skip = 4;
+		NSString *pRest = [[pText substringFromIndex:Skip] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		if([pRest.lowercaseString isEqualToString:@"все"] || [pRest.lowercaseString isEqualToString:@"all"] || [pRest.lowercaseString isEqualToString:@"любой"] || [pRest.lowercaseString isEqualToString:@"any"])
+			pRest = @"";
+		IosAiSetBotTarget(pRest.UTF8String);
+		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"ai.bot"];
+		[self appendChatLine:pRest.length > 0 ? [NSString stringWithFormat:@"ИИ: цель бота — %@, бот включён", pRest] : @"ИИ: бот без цели, бьёт ближайшего, включён"];
+		if([[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice])
+		{
+			NSString *pSpeak = pRest.length > 0 ? [NSString stringWithFormat:@"Цель бота: %@", pRest] : @"Бот бьёт ближайшего врага";
+			AVSpeechUtterance *pU = [AVSpeechUtterance speechUtteranceWithString:pSpeak];
+			pU.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"ru-RU"];
+			pU.rate = 0.5;
+			[self.speaker speakUtterance:pU];
+		}
+		return YES;
 	}
 	else if([pLow isEqualToString:@"флай"] || [pLow isEqualToString:@"fly"])
 	{
@@ -1384,6 +1407,27 @@ static NSString *AiBaseUrl(NSString *pBase)
 
 static AiOverlay *gAiOverlay = nil;
 
+extern "C" void IosAiBotTargetName(char *pBuf, int Size)
+{
+	if(pBuf == nullptr || Size <= 0)
+		return;
+	pBuf[0] = 0;
+	NSString *pName = [[NSUserDefaults standardUserDefaults] stringForKey:@"ai.bot.target"];
+	if(pName.length == 0)
+		return;
+	const char *pUtf8 = [pName UTF8String];
+	if(pUtf8 != nullptr)
+		str_copy(pBuf, pUtf8, Size);
+}
+
+extern "C" void IosAiSetBotTarget(const char *pName)
+{
+	NSString *pStr = pName != nullptr ? [NSString stringWithUTF8String:pName] : @"";
+	if(pStr == nil)
+		pStr = @"";
+	[[NSUserDefaults standardUserDefaults] setObject:pStr forKey:@"ai.bot.target"];
+}
+
 extern "C" int IosAiDummyAvoidFreeze(void)
 {
 	return [[NSUserDefaults standardUserDefaults] boolForKey:kDefAvoidFreeze] ? 1 : 0;
@@ -1468,6 +1512,8 @@ extern "C" void IosAiSetFlag(int Flag, int Value)
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
+	else if(Flag == 7) pKey = @"ai.bot";
+	else if(Flag == 8) pKey = @"ai.bot.main";
 	if(pKey != nil)
 		[pDefaults setBool:Value != 0 forKey:pKey];
 }
@@ -1483,6 +1529,8 @@ extern "C" int IosAiGetFlag(int Flag)
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
+	else if(Flag == 7) pKey = @"ai.bot";
+	else if(Flag == 8) pKey = @"ai.bot.main";
 	if(pKey == nil)
 		return 0;
 	return [pDefaults boolForKey:pKey] ? 1 : 0;

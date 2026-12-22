@@ -88,6 +88,8 @@ struct CAiPlayer
 {
 	vec2 m_Pos;
 	vec2 m_Vel;
+	bool m_Frozen;
+	char m_aName[24];
 };
 
 inline std::vector<CAiPlayer> &AiPlayerList()

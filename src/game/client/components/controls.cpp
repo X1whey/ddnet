@@ -3,6 +3,7 @@
 #include "controls.h"
 #include <game/gamecore.h>
 #include <game/client/ai_avoid.h>
+#include <game/client/ai_bot.h>
 #include <ios/ios_ai.h>
 
 #include <base/dbg.h>
@@ -366,6 +367,8 @@ int CControls::SnapInput(int *pData)
 			{
 				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
 				const CCollision *pCol = GameClient()->Collision();
+				if(IosAiGetFlag(8) != 0)
+					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], false);
 				if(AiNearFreeze(pCol, Core.m_Pos) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f)))
 				{
 					static bool s_MainJumpToggle = false;

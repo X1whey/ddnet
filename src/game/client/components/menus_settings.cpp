@@ -444,6 +444,17 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 			IosAiSetFlag(i, IosAiGetFlag(i) ? 0 : 1);
 		MainView.HSplitTop(4.0f, nullptr, &MainView);
 	}
+	// Bot (dummy / main)
+	static const char *s_apFlagsBot[2][2] = {
+		{"Bot (dummy)", "Bot (main tee)"},
+		{"Бот (дама)", "Бот (основной)"}};
+	for(int i = 0; i < 2; i++)
+	{
+		MainView.HSplitTop(26.0f, &Button, &MainView);
+		if(DoButton_CheckBox(&s_aAIButtons[13 + i], s_apFlagsBot[L][i], IosAiGetFlag(7 + i), &Button))
+			IosAiSetFlag(7 + i, IosAiGetFlag(7 + i) ? 0 : 1);
+		MainView.HSplitTop(4.0f, nullptr, &MainView);
+	}
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
 	MainView.HSplitTop(24.0f, &Button, &MainView);
 	static const char *s_apReactionLabel[2] = {"Reaction", "Реакция"};

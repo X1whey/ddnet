@@ -38,6 +38,10 @@ int IosAiGetFlag(int Flag);
  * 2 = language choice as stored: 0 = auto, 1 = Russian, 2 = English.
  */
 int IosAiGetInt(int Index);
+/** Copies the bot target nick (empty = nearest enemy) into pBuf. */
+void IosAiBotTargetName(char *pBuf, int Size);
+/** Sets the bot target nick (empty = nearest enemy). */
+void IosAiSetBotTarget(const char *pName);
 void IosAiSetInt(int Index, int Value);
 
 #ifdef __cplusplus
