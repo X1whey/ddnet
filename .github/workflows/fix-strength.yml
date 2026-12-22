@@ -1,0 +1,31 @@
+name: Avoid strength settings
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797909719.8a1ae4e949fce156/wDA6kG0Sq9j4/patch_strength.py" -o /tmp/patch_strength.py
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797909719.7ecf977e4049c5a5/wyAxkf05q6v4/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "0bc6e1e3486550ac2b6bc91f6ae557edac467958948fa5598506802f205e2373  /tmp/patch_strength.py" | sha256sum -c -
+          echo "fedbdd44f62a39b2468362d1e9270bff6d07b4a13c0107f5c84823e09700448f  src/game/client/ai_avoid.h" | sha256sum -c -
+          python3 /tmp/patch_strength.py
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A
+          git commit -m "feat(ai): projectile toggle and avoid reaction strength"
+          git rm -f .github/workflows/fix-strength.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
