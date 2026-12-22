@@ -1,0 +1,28 @@
+name: Fix avoid hook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797902551.b19e6f221c2edf63/wHARkdJZew5c/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "5e077ae2ef267b8d787a276a9e35eace3191a01e2d4f340bdd33194cd4240029  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/ai_avoid.h
+          git commit -m "feat(avoid): hook aiming and drag in danger plans"
+          git rm -f .github/workflows/fix-avoid6.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
