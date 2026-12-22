@@ -18,9 +18,14 @@ extern "C" void IosAiBotTargetName(char *pBuf, int Size);
 // "all" / "все" / "любой" / "any" means every player.
 inline bool AiBotNameInList(const char *pList, const char *pName)
 {
-	if(pList[0] == 0 || pName[0] == 0)
+	if(pName[0] == 0)
 		return false;
-	if(!str_comp_nocase(pList, "all") || !str_comp_nocase(pList, "все") || !str_comp_nocase(pList, "любой") || !str_comp_nocase(pList, "any"))
+	// Empty list means every enemy, "none" means nobody.
+	if(pList[0] == 0)
+		return true;
+	if(!str_comp_nocase(pList, "none") || !str_comp_nocase(pList, "никто") || !str_comp_nocase(pList, "нет") || !str_comp_nocase(pList, "off") || !str_comp_nocase(pList, "стоп"))
+		return false;
+	if(!str_comp_nocase(pList, "all") || !str_comp_nocase(pList, "все") || !str_comp_nocase(pList, "всех") || !str_comp_nocase(pList, "любой") || !str_comp_nocase(pList, "any") || !str_comp_nocase(pList, "everyone") || !str_comp_nocase(pList, "war") || !str_comp_nocase(pList, "ffa") || !str_comp_nocase(pList, "team") || !str_comp_nocase(pList, "команда") || !str_comp_nocase(pList, "тим") || !str_comp_nocase(pList, "враги") || !str_comp_nocase(pList, "enemies"))
 		return true;
 	const int Len = str_length(pList);
 	char aTok[24];

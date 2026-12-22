@@ -2,6 +2,9 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 
 #include "chat.h"
+#if defined(CONF_PLATFORM_IOS)
+#include <ios/ios_ai.h>
+#endif
 
 #include <base/color.h>
 #include <base/io.h>
@@ -1360,11 +1363,113 @@ void CChat::EnsureCoherentWidth() const
 
 // ----- send functions -----
 
+#if defined(CONF_PLATFORM_IOS)
+// Bot target commands typed in chat: they are handled locally and never sent
+// to the server. Supported: цель/цели/ц/таргет/target/bot/бот/aim <arg>.
+// arg: all/все/всех/любой/any/everyone/war/ffa/team/команда/враги/enemies,
+// none/никто/нет/off/стоп/clear/сброс/очистить, +ник (add), -ник (remove),
+// or nick(s) separated by comma or space.
+static bool AiHandleTargetChat(const char *pLine)
+{
+	const char *p = str_utf8_skip_whitespaces(pLine);
+	if(*p == 0)
+		return false;
+	char aCmd[24];
+	int CmdLen = 0;
+	while(*p && *p != ' ' && *p != '\t' && CmdLen < (int)sizeof(aCmd) - 1)
+		aCmd[CmdLen++] = *p++;
+	aCmd[CmdLen] = 0;
+	const bool bPrefix = !str_comp_nocase(aCmd, "цель") || !str_comp_nocase(aCmd, "цели") || !str_comp_nocase(aCmd, "ц") ||
+		!str_comp_nocase(aCmd, "таргет") || !str_comp_nocase(aCmd, "target") || !str_comp_nocase(aCmd, "бот") ||
+		!str_comp_nocase(aCmd, "bot") || !str_comp_nocase(aCmd, "aim") || !str_comp_nocase(aCmd, "цель:");
+	if(!bPrefix)
+		return false;
+	while(*p == ' ' || *p == '\t')
+		p++;
+	char aArg[128];
+	str_copy(aArg, p);
+	int Len = str_length(aArg);
+	while(Len > 0 && (aArg[Len - 1] == ' ' || aArg[Len - 1] == '\t'))
+		aArg[--Len] = 0;
+	const bool bAll = aArg[0] == 0 || !str_comp_nocase(aArg, "all") || !str_comp_nocase(aArg, "все") || !str_comp_nocase(aArg, "всех") ||
+		!str_comp_nocase(aArg, "любой") || !str_comp_nocase(aArg, "any") || !str_comp_nocase(aArg, "everyone") ||
+		!str_comp_nocase(aArg, "*") || !str_comp_nocase(aArg, "war") || !str_comp_nocase(aArg, "ffa") ||
+		!str_comp_nocase(aArg, "team") || !str_comp_nocase(aArg, "команда") || !str_comp_nocase(aArg, "тим") ||
+		!str_comp_nocase(aArg, "враги") || !str_comp_nocase(aArg, "enemies");
+	const bool bNone = !str_comp_nocase(aArg, "none") || !str_comp_nocase(aArg, "никто") || !str_comp_nocase(aArg, "нет") ||
+		!str_comp_nocase(aArg, "off") || !str_comp_nocase(aArg, "стоп") || !str_comp_nocase(aArg, "clear") ||
+		!str_comp_nocase(aArg, "сброс") || !str_comp_nocase(aArg, "очистить") || !str_comp_nocase(aArg, "reset");
+	if(bAll)
+	{
+		IosAiSetBotTarget("all");
+		return true;
+	}
+	if(bNone)
+	{
+		IosAiSetBotTarget("none");
+		return true;
+	}
+	char aCur[64];
+	IosAiBotTargetName(aCur, sizeof(aCur));
+	char aNew[64];
+	aNew[0] = 0;
+	const bool bAdd = aArg[0] == '+';
+	const bool bRemove = aArg[0] == '-';
+	const char *pNicks = (bAdd || bRemove) ? aArg + 1 : aArg;
+	if(bAdd || bRemove)
+	{
+		if(str_comp_nocase(aCur, "all") == 0 || str_comp_nocase(aCur, "none") == 0 || aCur[0] == 0)
+			str_copy(aNew, bAdd ? pNicks : "none", sizeof(aNew));
+		else if(bAdd)
+			str_format(aNew, sizeof(aNew), "%s,%s", aCur, pNicks);
+		else
+		{
+			char aCopy[64];
+			str_copy(aCopy, aCur, sizeof(aCopy));
+			char aTok[24];
+			int Pos = 0;
+			const int Total = str_length(aCopy);
+			bool bAny = false;
+			while(Pos < Total)
+			{
+				while(Pos < Total && (aCopy[Pos] == ',' || aCopy[Pos] == ';' || aCopy[Pos] == ' '))
+					Pos++;
+				const int Start = Pos;
+				while(Pos < Total && aCopy[Pos] != ',' && aCopy[Pos] != ';' && aCopy[Pos] != ' ')
+					Pos++;
+				const int TokLen = Pos - Start;
+				if(TokLen <= 0 || TokLen >= (int)sizeof(aTok))
+					continue;
+				for(int i = 0; i < TokLen; i++)
+					aTok[i] = aCopy[Start + i];
+				aTok[TokLen] = 0;
+				if(str_comp_nocase(aTok, pNicks) == 0)
+					continue;
+				if(bAny)
+					str_append(aNew, ",");
+				str_append(aNew, aTok);
+				bAny = true;
+			}
+			if(!bAny)
+				str_copy(aNew, "none", sizeof(aNew));
+		}
+	}
+	else
+		str_copy(aNew, pNicks, sizeof(aNew));
+	IosAiSetBotTarget(aNew);
+	return true;
+}
+#endif
+
 void CChat::SendChat(int Team, const char *pLine)
 {
 	// don't send empty messages
 	if(*str_utf8_skip_whitespaces(pLine) == '\0')
 		return;
+#if defined(CONF_PLATFORM_IOS)
+	if(AiHandleTargetChat(pLine))
+		return;
+#endif
 
 	m_LastChatSend = time();
 
