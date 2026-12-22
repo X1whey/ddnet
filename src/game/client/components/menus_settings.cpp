@@ -51,6 +51,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 		Localize("Sound"),
 		Localize("DDNet"),
 		Localize("Assets"),
+		"AI",
 		Localize("Credits")};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
@@ -114,6 +115,11 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_ASSETS);
 		RenderSettingsAssets(MainView);
+	}
+	else if(g_Config.m_UiSettingsPage == SETTINGS_AI)
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_GENERAL);
+		RenderSettingsAI(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
 	{
@@ -400,4 +406,32 @@ bool CMenus::RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alp
 		*pColor = Color.Pack(Alpha);
 	}
 	return PrevPackedColor != *pColor;
+}
+
+void CMenus::RenderSettingsAI(CUIRect MainView)
+{
+#if defined(CONF_PLATFORM_IOS)
+	CUIRect Button;
+	MainView.HSplitTop(30.0f, &Button, &MainView);
+	Ui()->DoLabel(&Button, "AI assistant", 22.0f, TEXTALIGN_ML);
+	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	static CButtonContainer s_aAIButtons[8];
+	const char *apFlags[4] = {"Avoid freeze (dummy)", "Avoid freeze (main)", "Free models only", "Fast commands"};
+	for(int i = 0; i < 4; i++)
+	{
+		MainView.HSplitTop(26.0f, &Button, &MainView);
+		if(DoButton_CheckBox(&s_aAIButtons[i], apFlags[i], IosAiGetFlag(i), &Button))
+			IosAiSetFlag(i, IosAiGetFlag(i) ? 0 : 1);
+		MainView.HSplitTop(4.0f, nullptr, &MainView);
+	}
+	MainView.HSplitTop(10.0f, nullptr, &MainView);
+	MainView.HSplitTop(28.0f, &Button, &MainView);
+	if(DoButton_Menu(&s_aAIButtons[4], "Open AI chat", 0, &Button))
+		IosAiOpenPanel();
+	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	MainView.HSplitTop(24.0f, &Button, &MainView);
+	Ui()->DoLabel(&Button, "Keys and models: open the AI chat, Settings tab", 12.0f, TEXTALIGN_ML);
+#else
+	Ui()->DoLabel(&MainView, "iOS only", 14.0f, TEXTALIGN_ML);
+#endif
 }

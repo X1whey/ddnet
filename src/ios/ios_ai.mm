@@ -200,6 +200,16 @@ static NSString *AiBaseUrl(NSString *pBase)
 	pC->y = MIN(MAX(pC->y, hw), MaxY);
 }
 
+- (void)openPanelProgrammatically
+{
+	if(self.panel == nil)
+		[self buildPanel];
+	self.panel.hidden = NO;
+	[self bringSubviewToFront:self.panel];
+	[self bringSubviewToFront:self.fab];
+	[self reloadSettings];
+}
+
 - (void)onFabTap
 {
 	if(self.panel == nil)
@@ -1439,3 +1449,34 @@ extern "C" void IosAiAttach(void *pWindow)
 	[pNew makeKeyAndVisible];
 }
 @end
+
+extern "C" void IosAiOpenPanel(void)
+{
+	if(gAiOverlay != nil)
+		[gAiOverlay openPanelProgrammatically];
+}
+
+extern "C" void IosAiSetFlag(int Flag, int Value)
+{
+	NSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+	NSString *pKey = nil;
+	if(Flag == 0) pKey = kDefAvoidFreeze;
+	else if(Flag == 1) pKey = kDefMainAvoidFreeze;
+	else if(Flag == 2) pKey = kDefFreeOnly;
+	else if(Flag == 3) pKey = kDefFastCommands;
+	if(pKey != nil)
+		[pDefaults setBool:Value != 0 forKey:pKey];
+}
+
+extern "C" int IosAiGetFlag(int Flag)
+{
+	NSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+	NSString *pKey = nil;
+	if(Flag == 0) pKey = kDefAvoidFreeze;
+	else if(Flag == 1) pKey = kDefMainAvoidFreeze;
+	else if(Flag == 2) pKey = kDefFreeOnly;
+	else if(Flag == 3) pKey = kDefFastCommands;
+	if(pKey == nil)
+		return 0;
+	return [pDefaults boolForKey:pKey] ? 1 : 0;
+}

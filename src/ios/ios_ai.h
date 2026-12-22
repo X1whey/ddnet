@@ -7,6 +7,10 @@
 
 #ifdef __cplusplus
 extern "C" {
+void IosAiOpenPanel(void);
+void IosAiSetFlag(int Flag, int Value);
+int IosAiGetFlag(int Flag);
+
 #endif
 
 /** Attaches the floating AI assistant overlay to the given UIWindow. Safe to call repeatedly. */
@@ -26,8 +30,20 @@ int IosAiFastCommands(void);
 
 #ifdef __cplusplus
 }
+void IosAiOpenPanel(void);
+void IosAiSetFlag(int Flag, int Value);
+int IosAiGetFlag(int Flag);
+
 #endif
 
+void IosAiOpenPanel(void);
+void IosAiSetFlag(int Flag, int Value);
+int IosAiGetFlag(int Flag);
+
 #endif // CONF_PLATFORM_IOS
+
+void IosAiOpenPanel(void);
+void IosAiSetFlag(int Flag, int Value);
+int IosAiGetFlag(int Flag);
 
 #endif // IOS_IOS_AI_H
