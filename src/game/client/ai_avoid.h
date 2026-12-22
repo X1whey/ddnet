@@ -11,9 +11,11 @@
 
 #if defined(CONF_PLATFORM_IOS)
 
+extern "C" int IosAiGetFlag(int Flag);
+
 inline bool AiIsFreezeTile(int T)
 {
-	return T == TILE_FREEZE || T == TILE_DFREEZE || T == TILE_LFREEZE;
+	return T == TILE_FREEZE || T == TILE_DFREEZE || T == TILE_LFREEZE || T == TILE_DEATH;
 }
 
 inline bool AiIsFreezeAt(const CCollision *pCol, vec2 Pos)
@@ -415,6 +417,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
 	const int Horizon = 14;
 	const int BeamWidth = 20;
+	const bool bUseHook = IosAiGetFlag(4) != 0;
 
 	CAiAvoidSim BaseSim;
 	BaseSim.m_Pos = Pos;
@@ -447,7 +450,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	CAiPlanNode Best;
 	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, false, s_LastDir, Horizon, BeamWidth, Best))
 		return false;
-	if(Best.m_Cost > 0)
+	if(Best.m_Cost > 0 && bUseHook)
 	{
 		// No safe plan without the hook: try firing it in 16 directions.
 		CAiPlanNode BestHook;

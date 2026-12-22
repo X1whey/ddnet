@@ -417,8 +417,8 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	Ui()->DoLabel(&Button, "AI assistant", 22.0f, TEXTALIGN_ML);
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 	static CButtonContainer s_aAIButtons[8];
-	const char *apFlags[4] = {"Avoid freeze (dummy)", "Avoid freeze (main)", "Free models only", "Fast commands"};
-	for(int i = 0; i < 4; i++)
+	const char *apFlags[6] = {"Avoid freeze (dummy)", "Avoid freeze (main)", "Use hook in avoid", "Avoid lasers and death", "Free models only", "Fast commands"};
+	for(int i = 0; i < 6; i++)
 	{
 		MainView.HSplitTop(26.0f, &Button, &MainView);
 		if(DoButton_CheckBox(&s_aAIButtons[i], apFlags[i], IosAiGetFlag(i), &Button))
@@ -427,7 +427,7 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	}
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
 	MainView.HSplitTop(28.0f, &Button, &MainView);
-	if(DoButton_Menu(&s_aAIButtons[4], "Open AI chat", 0, &Button))
+	if(DoButton_Menu(&s_aAIButtons[6], "Open AI chat", 0, &Button))
 		IosAiOpenPanel();
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 	MainView.HSplitTop(24.0f, &Button, &MainView);

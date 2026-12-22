@@ -128,7 +128,7 @@ static NSString *AiBaseUrl(NSString *pBase)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -1464,6 +1464,8 @@ extern "C" void IosAiSetFlag(int Flag, int Value)
 	else if(Flag == 1) pKey = kDefMainAvoidFreeze;
 	else if(Flag == 2) pKey = kDefFreeOnly;
 	else if(Flag == 3) pKey = kDefFastCommands;
+	else if(Flag == 4) pKey = @"ai.avoid.hook";
+	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey != nil)
 		[pDefaults setBool:Value != 0 forKey:pKey];
 }
@@ -1476,6 +1478,8 @@ extern "C" int IosAiGetFlag(int Flag)
 	else if(Flag == 1) pKey = kDefMainAvoidFreeze;
 	else if(Flag == 2) pKey = kDefFreeOnly;
 	else if(Flag == 3) pKey = kDefFastCommands;
+	else if(Flag == 4) pKey = @"ai.avoid.hook";
+	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey == nil)
 		return 0;
 	return [pDefaults boolForKey:pKey] ? 1 : 0;
