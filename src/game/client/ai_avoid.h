@@ -318,7 +318,7 @@ inline bool AiPlanBetter(const CAiPlanNode &A, const CAiPlanNode &B)
 
 // Runs beam search over direction, jump and hook inputs.
 // bAllowHook: try firing the hook in several directions on the first tick.
-inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, bool UserHook, bool bAllowHook, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
+inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, bool UserHook, bool bAllowHook, bool bProjectiles, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
 {
 	static const vec2 s_aAims[16] = {
 		vec2(1.0f, 0.0f), vec2(0.9239f, 0.3827f), vec2(0.7071f, 0.7071f), vec2(0.3827f, 0.9239f),
@@ -493,13 +493,13 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	if(s_LastDirAge <= 0)
 		s_LastDir = UserDir;
 	CAiPlanNode Best;
-	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, false, s_LastDir, Horizon, BeamWidth, Best))
+	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, false, bProjectiles, s_LastDir, Horizon, BeamWidth, Best))
 		return false;
 	if(Best.m_Cost > 0 && bUseHook)
 	{
 		// No safe plan without the hook: try firing it in 16 directions.
 		CAiPlanNode BestHook;
-		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, true, s_LastDir, Horizon, BeamWidth, BestHook))
+		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, true, bProjectiles, s_LastDir, Horizon, BeamWidth, BestHook))
 		{
 			if(AiPlanScore(BestHook) < AiPlanScore(Best))
 				Best = BestHook;
