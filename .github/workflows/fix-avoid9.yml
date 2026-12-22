@@ -1,0 +1,28 @@
+name: Avoid smooth
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797906090.71e50e3610eaf37e/wAAakY5yq7mp/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "974d8d33821bfac8347811b1063c885b98c3aef9bc1d1997734f5fc77bc95811  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/ai_avoid.h
+          git commit -m "feat(avoid): soft danger cost, diagonal probes, stronger steering hold"
+          git rm -f .github/workflows/fix-avoid9.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
