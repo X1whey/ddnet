@@ -1,0 +1,32 @@
+name: Fix avoid hook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898728.9e4fed9b1954d138/wmAMkRTpP9oV/ai_avoid.h" -o src/game/client/ai_avoid.h
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898729.2b5b8554c4e6f9d0/whAmkqTkPg5k/controls.cpp" -o src/game/client/components/controls.cpp
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898730.e30ba74bf15ac4da/wEAjk9TCPe0K/gameclient.cpp" -o src/game/client/gameclient.cpp
+          echo "67b69df75c61cf19307d4a7be11c9cad748d3870718054adedce90b57cdcb717  src/game/client/ai_avoid.h" | sha256sum -c -
+          echo "208bd278cfc062109c717c876462d5ef65ac1db5d5d20fdc2ccb7f5c0a9cb798  src/game/client/components/controls.cpp" | sha256sum -c -
+          echo "8a8fabe1bb4fd9fa29b5806d2318607e5b5716608c166493c08f98a3957bbf35  src/game/client/gameclient.cpp" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/ai_avoid.h src/game/client/components/controls.cpp src/game/client/gameclient.cpp
+          git commit -m "fix(avoid): skip while hooked and steer away from freeze edge"
+          git rm -f .github/workflows/fix-avoid2.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
