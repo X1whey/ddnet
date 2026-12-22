@@ -209,14 +209,36 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	pSim->m_Grounded = bNewGrounded;
 }
 
+inline float AiDangerCost(const CCollision *pCol, vec2 Pos)
+{
+	float Cost = 0.0f;
+	static const vec2 s_aProbe[] = {
+		vec2(28.0f, 0.0f), vec2(-28.0f, 0.0f), vec2(0.0f, 28.0f), vec2(0.0f, -28.0f),
+		vec2(20.0f, 20.0f), vec2(-20.0f, 20.0f), vec2(20.0f, -20.0f), vec2(-20.0f, -20.0f),
+	};
+	for(const vec2 &Off : s_aProbe)
+	{
+		if(AiIsFreezeAt(pCol, Pos + Off))
+			Cost += 30.0f;
+	}
+	for(const CAiLaser &L : AiLaserList())
+	{
+		const float Dist = AiPointSegmentDist(Pos, L.m_From, L.m_To);
+		if(Dist < 48.0f)
+			Cost += (48.0f - Dist) * 0.8f;
+	}
+	return Cost;
+}
+
 inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 {
-	if(AiNearLaser(Pos, 20.0f))
+	if(AiNearLaser(Pos, 22.0f))
 		return true;
 	if(AiTouchesFreeze(pCol, Pos))
 		return true;
 	static const vec2 s_aEdge[] = {
 		vec2(-15.0f, 0.0f), vec2(15.0f, 0.0f), vec2(0.0f, -15.0f), vec2(0.0f, 15.0f),
+		vec2(-11.0f, -11.0f), vec2(11.0f, -11.0f), vec2(-11.0f, 11.0f), vec2(11.0f, 11.0f),
 	};
 	for(const vec2 &Off : s_aEdge)
 	{
@@ -316,12 +338,17 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 						}
 						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos))
 							Child.m_Cost += 100000 * (Horizon - Depth);
+						else
+						{
+							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos);
+							Child.m_Cost += (int)(Danger * (Horizon - Depth) * 0.5f);
+						}
 						if(Dir != UserDir)
 							Child.m_Dev += Dir == 0 ? 1 : 3;
 						if(Jump != UserJump)
 							Child.m_Dev += 2;
 						if(Dir != LastDir)
-							Child.m_Dev += 1;
+							Child.m_Dev += 8;
 						if(Depth == 0 && aHook[Hi] && !UserHook)
 							Child.m_Dev += 1;
 						vNext.push_back(Child);
