@@ -1,0 +1,30 @@
+name: Fix AI fields and avoid
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898483.cb82d6ab5b487a0a/wfAZkZTv2hrG/ios_ai.mm" -o src/ios/ios_ai.mm
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797898484.ca455ead5c598c45/wZAVkfTc292A/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "8497b7d11df325f5b621b2b0c559a0943c87e8951d3260abcea507f120323798  src/ios/ios_ai.mm" | sha256sum -c -
+          echo "d8cdcd5e8d31f1876336412d8b68031e37a5dc1f2fd7fe6aa8b774a91bbfce0c  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/ios/ios_ai.mm src/game/client/ai_avoid.h
+          git commit -m "fix: settings field reuse, url cleanup, last-tick freeze escape"
+          git rm -f .github/workflows/fix-ai2.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
