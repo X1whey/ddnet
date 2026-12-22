@@ -366,7 +366,7 @@ int CControls::SnapInput(int *pData)
 			{
 				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
 				const CCollision *pCol = GameClient()->Collision();
-				if(AiNearFreeze(pCol, Core.m_Pos) || AiNearLaser(Core.m_Pos))
+				if(AiNearFreeze(pCol, Core.m_Pos) || AiNearLaser(Core.m_Pos, 150.0f))
 				{
 					static bool s_MainJumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle, Core.m_HookState != 0);
