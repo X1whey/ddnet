@@ -544,7 +544,11 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 #if defined(CONF_PLATFORM_IOS)
 	{
 		// Collect active freeze lasers from the snapshot for the freeze avoider.
+		static std::vector<int> s_aPrevIds;
+		static std::vector<vec2> s_aPrevFrom;
 		std::vector<CAiLaser> vLasers;
+		std::vector<int> vIds;
+		std::vector<vec2> vFrom;
 		const int NumItems = Client()->SnapNumItems(IClient::SNAP_CURRENT);
 		for(int Index = 0; Index < NumItems; Index++)
 		{
@@ -557,9 +561,22 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			CAiLaser L;
 			L.m_From = Data.m_From;
 			L.m_To = Data.m_To;
+			L.m_Vel = vec2(0.0f, 0.0f);
+			for(size_t Prev = 0; Prev < s_aPrevIds.size(); Prev++)
+			{
+				if(s_aPrevIds[Prev] == Item.m_ID)
+				{
+					L.m_Vel = Data.m_From - s_aPrevFrom[Prev];
+					break;
+				}
+			}
 			vLasers.push_back(L);
+			vIds.push_back(Item.m_ID);
+			vFrom.push_back(Data.m_From);
 		}
 		AiLaserList().swap(vLasers);
+		s_aPrevIds.swap(vIds);
+		s_aPrevFrom.swap(vFrom);
 	}
 #endif
 	if(!Dummy)

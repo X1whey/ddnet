@@ -65,6 +65,7 @@ struct CAiLaser
 {
 	vec2 m_From;
 	vec2 m_To;
+	vec2 m_Vel;
 };
 
 inline std::vector<CAiLaser> &AiLaserList()
@@ -85,11 +86,13 @@ inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
 	return distance(P, A + AB * T);
 }
 
-inline bool AiNearLaser(vec2 Pos, float Radius = 20.0f)
+inline bool AiNearLaser(vec2 Pos, float Radius = 20.0f, int Tick = 0)
 {
 	for(const CAiLaser &L : AiLaserList())
 	{
-		if(AiPointSegmentDist(Pos, L.m_From, L.m_To) < Radius)
+		const vec2 From = L.m_From + L.m_Vel * (float)Tick;
+		const vec2 To = L.m_To + L.m_Vel * (float)Tick;
+		if(AiPointSegmentDist(Pos, From, To) < Radius)
 			return true;
 	}
 	return false;
@@ -105,6 +108,7 @@ struct CAiAvoidSim
 	vec2 m_HookPos;
 	vec2 m_HookDir;
 	int m_HookTick;
+	int m_Tick;
 };
 
 inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool Jump, bool Hook = false, vec2 Aim = vec2(0.0f, 0.0f))
@@ -207,9 +211,10 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	bool bNewGrounded = false;
 	pCol->MoveBox(&pSim->m_Pos, &pSim->m_Vel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bNewGrounded);
 	pSim->m_Grounded = bNewGrounded;
+	pSim->m_Tick++;
 }
 
-inline float AiDangerCost(const CCollision *pCol, vec2 Pos)
+inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0)
 {
 	float Cost = 0.0f;
 	static const vec2 s_aProbe[] = {
@@ -223,16 +228,16 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos)
 	}
 	for(const CAiLaser &L : AiLaserList())
 	{
-		const float Dist = AiPointSegmentDist(Pos, L.m_From, L.m_To);
+		const float Dist = AiPointSegmentDist(Pos, L.m_From + L.m_Vel * (float)Tick, L.m_To + L.m_Vel * (float)Tick);
 		if(Dist < 48.0f)
 			Cost += (48.0f - Dist) * 0.8f;
 	}
 	return Cost;
 }
 
-inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
+inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos, int Tick = 0)
 {
-	if(AiNearLaser(Pos, 22.0f))
+	if(AiNearLaser(Pos, 22.0f, Tick))
 		return true;
 	if(AiTouchesFreeze(pCol, Pos))
 		return true;
@@ -336,11 +341,11 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 							Child.m_FirstHook = aHook[Hi] ? 1 : 0;
 							Child.m_FirstAim = aAim[Hi];
 						}
-						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos))
+						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick))
 							Child.m_Cost += 100000 * (Horizon - Depth);
 						else
 						{
-							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos);
+							const float Danger = AiDangerCost(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick);
 							Child.m_Cost += (int)(Danger * (Horizon - Depth) * 0.5f);
 						}
 						if(Dir != UserDir)
@@ -418,6 +423,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	BaseSim.m_JumpHeld = UserJump;
 	BaseSim.m_HookState = 0;
 	BaseSim.m_HookTick = 0;
+	BaseSim.m_Tick = 0;
 
 	// Is the user's own input safe for the whole horizon? Then do nothing.
 	{
@@ -426,7 +432,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 		for(int i = 0; i < Horizon && bSafe; i++)
 		{
 			AiAvoidStep(pCol, &Sim, UserDir, UserJump, UserHook, vec2(0.0f, 0.0f));
-			if(AiAtFreezeEdge(pCol, Sim.m_Pos))
+			if(AiAtFreezeEdge(pCol, Sim.m_Pos, Sim.m_Tick))
 				bSafe = false;
 		}
 		if(bSafe)
