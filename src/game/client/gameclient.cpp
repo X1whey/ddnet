@@ -564,14 +564,14 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			L.m_Vel = vec2(0.0f, 0.0f);
 			for(size_t Prev = 0; Prev < s_aPrevIds.size(); Prev++)
 			{
-				if(s_aPrevIds[Prev] == Item.m_ID)
+				if(s_aPrevIds[Prev] == Item.m_Id)
 				{
 					L.m_Vel = Data.m_From - s_aPrevFrom[Prev];
 					break;
 				}
 			}
 			vLasers.push_back(L);
-			vIds.push_back(Item.m_ID);
+			vIds.push_back(Item.m_Id);
 			vFrom.push_back(Data.m_From);
 		}
 		AiLaserList().swap(vLasers);
