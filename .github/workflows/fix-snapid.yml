@@ -1,0 +1,28 @@
+name: Fix snap item id
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797907393.48d860bc80bebc76/wbAmkiWZFeQQ/gameclient.cpp" -o src/game/client/gameclient.cpp
+          echo "26c819e56b7252f37948310bb636b93618f7df3c441394f69a52a92ce139ada8  src/game/client/gameclient.cpp" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/gameclient.cpp
+          git commit -m "fix(avoid): use CSnapItem m_Id for laser tracking"
+          git rm -f .github/workflows/fix-snapid.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
