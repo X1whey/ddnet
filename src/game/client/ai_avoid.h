@@ -201,6 +201,19 @@ inline int AiFreezeAwayDir(const CCollision *pCol, vec2 Pos)
 // tee would enter the freeze zone, never earlier.
 inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle, bool bHooked)
 {
+	// Undo the previous tick's override if the game still carries it, so the
+	// avoider never leaves a key stuck down.
+	static bool s_ForcedDir = false;
+	static int s_ForcedDirFrom = 0;
+	static int s_ForcedDirTo = 0;
+	static bool s_ForcedJump = false;
+	static int s_ForcedJumpFrom = 0;
+	if(s_ForcedDir && pInput->m_Direction == s_ForcedDirTo)
+		pInput->m_Direction = s_ForcedDirFrom;
+	if(s_ForcedJump && pInput->m_Jump == 1)
+		pInput->m_Jump = s_ForcedJumpFrom;
+	s_ForcedDir = false;
+	s_ForcedJump = false;
 	if(bHooked)
 		return false;
 	const int UserDir = pInput->m_Direction;
@@ -268,12 +281,20 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	}
 	if(BestDir == UserDir && BestJump == UserJump)
 		return false;
-	pInput->m_Direction = BestDir;
+	if(BestDir != UserDir)
+	{
+		s_ForcedDir = true;
+		s_ForcedDirFrom = UserDir;
+		s_ForcedDirTo = BestDir;
+		pInput->m_Direction = BestDir;
+	}
 	if(BestJump && !UserJump)
 	{
 		// A jump only fires on the rising edge of the input.
-		*pJumpToggle = !*pJumpToggle;
-		pInput->m_Jump = *pJumpToggle ? 1 : 0;
+		s_ForcedJump = true;
+		s_ForcedJumpFrom = pInput->m_Jump;
+		pInput->m_Jump = 1;
+		*pJumpToggle = true;
 	}
 	return true;
 }
