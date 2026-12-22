@@ -176,10 +176,12 @@ struct CAiAvoidSim
 	vec2 m_Vel;
 	bool m_Grounded;
 	bool m_JumpHeld;
-	// Same numbers as CCharacterCore: 0 idle, 1 flying, 2 grabbed, 3 retracted.
+	// Same values as CCharacterCore (HOOK_IDLE, HOOK_FLYING, HOOK_GRABBED, HOOK_RETRACT_*, HOOK_RETRACTED).
 	int m_HookState;
 	vec2 m_HookPos;
 	vec2 m_HookDir;
+	vec2 m_HookTeleBase;
+	bool m_NewHook;
 	int m_HookTick;
 	int m_Tick;
 };
@@ -192,47 +194,19 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	// handle hook input like CCharacterCore::Tick
 	if(Hook)
 	{
-		if(pSim->m_HookState == 0)
+		if(pSim->m_HookState == HOOK_IDLE)
 		{
-			pSim->m_HookState = 1;
+			pSim->m_HookState = HOOK_FLYING;
 			pSim->m_HookPos = pSim->m_Pos + Aim * 42.0f;
 			pSim->m_HookDir = Aim;
 			pSim->m_HookTick = 0;
+			pSim->m_NewHook = false;
 		}
 	}
 	else
 	{
-		pSim->m_HookState = 0;
+		pSim->m_HookState = HOOK_IDLE;
 		pSim->m_HookPos = pSim->m_Pos;
-	}
-	if(pSim->m_HookState == 1)
-	{
-		// flying: 80 px per tick, max length 380, attaches only to solid tiles
-		vec2 NewPos = pSim->m_HookPos + pSim->m_HookDir * 80.0f;
-		if(distance(pSim->m_Pos, NewPos) > 380.0f)
-		{
-			pSim->m_HookState = 3;
-			NewPos = pSim->m_Pos + normalize(NewPos - pSim->m_Pos) * 380.0f;
-		}
-		if(pSim->m_HookState == 1)
-		{
-			vec2 Col;
-			int Hit = pCol->IntersectLineTeleHook(pSim->m_HookPos, NewPos, &Col, nullptr, nullptr);
-			if(Hit == TILE_SOLID)
-			{
-				pSim->m_HookState = 2;
-				pSim->m_HookPos = Col;
-				pSim->m_HookTick = 0;
-			}
-			else if(Hit)
-			{
-				pSim->m_HookState = 3;
-			}
-			else
-			{
-				pSim->m_HookPos = NewPos;
-			}
-		}
 	}
 	const float MaxSpeed = Grounded ? 10.0f : (250.0f / 50.0f);
 	const float Accel = Grounded ? (100.0f / 50.0f) : 1.5f;
@@ -256,8 +230,64 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	{
 		pSim->m_Vel.x *= Friction;
 	}
-	if(pSim->m_HookState == 2)
+	// do hook, same order and numbers as CCharacterCore::Tick
+	if(pSim->m_HookState == HOOK_IDLE)
 	{
+		pSim->m_HookPos = pSim->m_Pos;
+	}
+	else if(pSim->m_HookState >= HOOK_RETRACT_START && pSim->m_HookState < HOOK_RETRACT_END)
+	{
+		pSim->m_HookState++;
+	}
+	else if(pSim->m_HookState == HOOK_RETRACT_END)
+	{
+		pSim->m_HookState = HOOK_RETRACTED;
+	}
+	else if(pSim->m_HookState == HOOK_FLYING)
+	{
+		const vec2 HookBase = pSim->m_NewHook ? pSim->m_HookTeleBase : pSim->m_Pos;
+		vec2 NewPos = pSim->m_HookPos + pSim->m_HookDir * 80.0f;
+		if(distance(HookBase, NewPos) > 380.0f)
+		{
+			pSim->m_HookState = HOOK_RETRACT_START;
+			NewPos = HookBase + normalize(NewPos - HookBase) * 380.0f;
+		}
+		bool GoingToHitGround = false;
+		bool GoingToRetract = false;
+		bool GoingThroughTele = false;
+		int TeleNr = 0;
+		const int Hit = pCol->IntersectLineTeleHook(pSim->m_HookPos, NewPos, &NewPos, nullptr, &TeleNr);
+		if(Hit)
+		{
+			if(Hit == TILE_NOHOOK)
+				GoingToRetract = true;
+			else if(Hit == TILE_TELEINHOOK)
+				GoingThroughTele = true;
+			else
+				GoingToHitGround = true;
+		}
+		if(pSim->m_HookState == HOOK_FLYING)
+		{
+			if(GoingToHitGround)
+				pSim->m_HookState = HOOK_GRABBED;
+			else if(GoingToRetract)
+				pSim->m_HookState = HOOK_RETRACT_START;
+			if(GoingThroughTele && TeleNr > 0 && !pCol->TeleOuts(TeleNr - 1).empty())
+			{
+				pSim->m_HookPos = pCol->TeleOuts(TeleNr - 1)[0] + Aim * 42.0f;
+				pSim->m_HookDir = Aim;
+				pSim->m_HookTeleBase = pSim->m_HookPos;
+				pSim->m_NewHook = true;
+			}
+			else
+			{
+				pSim->m_HookPos = NewPos;
+			}
+		}
+	}
+	if(pSim->m_HookState == HOOK_GRABBED)
+	{
+		// A hook on a tile never expires by itself, only on release.
 		if(distance(pSim->m_HookPos, pSim->m_Pos) > 46.0f)
 		{
 			vec2 HookVel = normalize(pSim->m_HookPos - pSim->m_Pos) * 3.0f;
@@ -267,15 +297,10 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 				HookVel.x *= 0.95f;
 			else
 				HookVel.x *= 0.75f;
-			vec2 NewVel = pSim->m_Vel + HookVel;
-			if(length(NewVel) < 15.0f || length(NewVel) < length(pSim->m_Vel))
+			const vec2 NewVel = pSim->m_Vel + HookVel;
+			const float NewVelLength = length(NewVel);
+			if(NewVelLength < 15.0f || NewVelLength < length(pSim->m_Vel))
 				pSim->m_Vel = NewVel;
-		}
-		pSim->m_HookTick++;
-		if(pSim->m_HookTick > 62)
-		{
-			pSim->m_HookState = 3;
-			pSim->m_HookTick = 0;
 		}
 	}
 	bool bNewGrounded = false;
@@ -383,7 +408,7 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 					bool aHook[33];
 					vec2 aAim[33];
 					int HookCount = 1;
-					if(Depth == 0 && bAllowHook && Node.m_Sim.m_HookState == 0)
+					if(Depth == 0 && bAllowHook && Node.m_Sim.m_HookState == HOOK_IDLE)
 					{
 						for(int A = 0; A < AimCount; A++)
 						{
@@ -397,8 +422,8 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 					}
 					else
 					{
-						aHook[0] = Node.m_Sim.m_HookState == 1 || Node.m_Sim.m_HookState == 2;
-						aAim[0] = Node.m_Sim.m_HookState == 2 ? vec2(0.0f, 0.0f) : UserAim;
+						aHook[0] = Node.m_Sim.m_HookState == HOOK_FLYING || Node.m_Sim.m_HookState == HOOK_GRABBED;
+						aAim[0] = Node.m_Sim.m_HookState == HOOK_GRABBED ? vec2(0.0f, 0.0f) : UserAim;
 						if(aHook[0] && aAim[0].x == 0.0f && aAim[0].y == 0.0f)
 							aAim[0] = vec2(0.0f, -1.0f);
 					}
@@ -485,28 +510,14 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	s_ForcedJump = false;
 	s_ForcedHook = false;
 
-	// Map the real hook state to the simulation's states.
-	int SimHook = 0;
-	if(HookState == HOOK_FLYING)
-		SimHook = 1;
-	else if(HookState == HOOK_GRABBED)
-		SimHook = 2;
+	// The simulation uses the same hook state values as CCharacterCore.
+	const int SimHook = HookState;
 	const bool HookIdle = HookState == HOOK_IDLE;
-	if(s_RescuePhase > 0 && SimHook == 0)
+	if(s_RescuePhase > 0 && SimHook != HOOK_FLYING && SimHook != HOOK_GRABBED)
 	{
-		// The hook retracted or was released.
+		// The hook retracted, was released or missed.
 		s_RescuePhase = 0;
 		s_RescueTicks = 0;
-	}
-	if(s_RescuePhase > 0)
-	{
-		s_RescueTicks++;
-		if(s_RescueTicks > 75)
-		{
-			// Never keep the hook forced for too long.
-			s_RescuePhase = 0;
-			s_RescueTicks = 0;
-		}
 	}
 
 	const int UserDir = pInput->m_Direction;
@@ -541,26 +552,28 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	BaseSim.m_Grounded = Grounded;
 	BaseSim.m_JumpHeld = UserJump;
 	BaseSim.m_HookState = SimHook;
-	BaseSim.m_HookPos = SimHook != 0 ? HookPos : Pos;
-	BaseSim.m_HookDir = SimHook == 1 ? HookDir : vec2(0.0f, 0.0f);
+	BaseSim.m_HookPos = (SimHook == HOOK_FLYING || SimHook == HOOK_GRABBED) ? HookPos : Pos;
+	BaseSim.m_HookDir = SimHook == HOOK_FLYING ? HookDir : vec2(0.0f, 0.0f);
+	BaseSim.m_HookTeleBase = Pos;
+	BaseSim.m_NewHook = false;
 	BaseSim.m_HookTick = 0;
 	BaseSim.m_Tick = 0;
 
 	// Active rescue: keep the hook held and steer away from danger.
-	if(s_RescuePhase > 0 && SimHook != 0)
+	if(s_RescuePhase > 0)
 	{
 		s_ForcedHook = true;
 		s_ForcedHookFrom = pInput->m_Hook;
 		s_ForcedTargetFromX = pInput->m_TargetX;
 		s_ForcedTargetFromY = pInput->m_TargetY;
+		// Hold the hook key down for as long as it flies or hangs on a tile.
 		pInput->m_Hook = 1;
+		s_RescueTicks++;
 		if(s_RescueAim.x == 0.0f && s_RescueAim.y == 0.0f)
 		{
 			const float Len = length(HookPos - Pos);
 			s_RescueAim = Len > 0.001f ? (HookPos - Pos) / Len : vec2(0.0f, -1.0f);
 		}
-		pInput->m_TargetX = (int)(s_RescueAim.x * 100.0f);
-		pInput->m_TargetY = (int)(s_RescueAim.y * 100.0f);
 
 		CAiAvoidSim UserSim = BaseSim;
 		bool bSafe = true;
