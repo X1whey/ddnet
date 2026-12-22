@@ -61,6 +61,40 @@ inline bool AiNearFreeze(const CCollision *pCol, vec2 Pos)
 	return false;
 }
 
+struct CAiLaser
+{
+	vec2 m_From;
+	vec2 m_To;
+};
+
+inline std::vector<CAiLaser> &AiLaserList()
+{
+	static std::vector<CAiLaser> s_aLasers;
+	return s_aLasers;
+}
+
+inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
+{
+	const vec2 AB = B - A;
+	const float Len2 = dot(AB, AB);
+	float T = Len2 > 0.0001f ? dot(P - A, AB) / Len2 : 0.0f;
+	if(T < 0.0f)
+		T = 0.0f;
+	else if(T > 1.0f)
+		T = 1.0f;
+	return distance(P, A + AB * T);
+}
+
+inline bool AiNearLaser(vec2 Pos)
+{
+	for(const CAiLaser &L : AiLaserList())
+	{
+		if(AiPointSegmentDist(Pos, L.m_From, L.m_To) < 20.0f)
+			return true;
+	}
+	return false;
+}
+
 struct CAiAvoidSim
 {
 	vec2 m_Pos;
@@ -74,73 +108,73 @@ struct CAiAvoidSim
 
 inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool Jump, bool Hook = false, vec2 Aim = vec2(0.0f, 0.0f))
 {
-\t// Same tuning as src/game/tuning.h with SERVER_TICK_SPEED = 50.
-\tconst bool Grounded = pCol->IsOnGround(pSim->m_Pos, 28.0f);
-\tpSim->m_Vel.y += 0.5f;
-\tconst float MaxSpeed = Grounded ? 10.0f : (250.0f / 50.0f);
-\tconst float Accel = Grounded ? (100.0f / 50.0f) : 1.5f;
-\tconst float Friction = Grounded ? 0.5f : 0.95f;
-\tif(Jump && !pSim->m_JumpHeld && Grounded)
-\t\tpSim->m_Vel.y = -13.2f;
-\tpSim->m_JumpHeld = Jump;
-\tif(!Hook)
-\t{
-\t\tpSim->m_Hooked = false;
-\t\tpSim->m_HookTick = 0;
-\t}
-\telse if(!pSim->m_Hooked && Aim.x != 0.0f || !pSim->m_Hooked && Aim.y != 0.0f)
-\t{
-\t\t// Fire the hook: cast a ray up to hook length and grab the solid tile.
-\t\tconst vec2 Target = pSim->m_Pos + Aim * 380.0f;
-\t\tvec2 Hit, Before;
-\t\tif(pCol->IntersectLine(pSim->m_Pos, Target, &Hit, &Before) != 0)
-\t\t{
-\t\t\tpSim->m_Hooked = true;
-\t\t\tpSim->m_HookPos = Before;
-\t\t\tpSim->m_HookTick = 0;
-\t\t}
-\t}
-\tif(Dir < 0)
-\t{
-\t\tpSim->m_Vel.x -= Accel;
-\t\tif(pSim->m_Vel.x < -MaxSpeed)
-\t\t\tpSim->m_Vel.x = -MaxSpeed;
-\t}
-\telse if(Dir > 0)
-\t{
-\t\tpSim->m_Vel.x += Accel;
-\t\tif(pSim->m_Vel.x > MaxSpeed)
-\t\t\tpSim->m_Vel.x = MaxSpeed;
-\t}
-\telse
-\t{
-\t\tpSim->m_Vel.x *= Friction;
-\t}
-\tif(pSim->m_Hooked)
-\t{
-\t\tif(distance(pSim->m_HookPos, pSim->m_Pos) > 46.0f)
-\t\t{
-\t\t\tvec2 HookVel = normalize(pSim->m_HookPos - pSim->m_Pos) * 3.0f;
-\t\t\tif(HookVel.y > 0)
-\t\t\t\tHookVel.y *= 0.3f;
-\t\t\tif((HookVel.x < 0 && Dir < 0) || (HookVel.x > 0 && Dir > 0))
-\t\t\t\tHookVel.x *= 0.95f;
-\t\t\telse
-\t\t\t\tHookVel.x *= 0.75f;
-\t\t\tvec2 NewVel = pSim->m_Vel + HookVel;
-\t\t\tif(length(NewVel) < 15.0f || length(NewVel) < length(pSim->m_Vel))
-\t\t\t\tpSim->m_Vel = NewVel;
-\t\t}
-\t\tpSim->m_HookTick++;
-\t\tif(pSim->m_HookTick > 60)
-\t\t{
-\t\t\tpSim->m_Hooked = false;
-\t\t\tpSim->m_HookTick = 0;
-\t\t}
-\t}
-\tbool bNewGrounded = false;
-\tpCol->MoveBox(&pSim->m_Pos, &pSim->m_Vel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bNewGrounded);
-\tpSim->m_Grounded = bNewGrounded;
+	// Same tuning as src/game/tuning.h with SERVER_TICK_SPEED = 50.
+	const bool Grounded = pCol->IsOnGround(pSim->m_Pos, 28.0f);
+	pSim->m_Vel.y += 0.5f;
+	const float MaxSpeed = Grounded ? 10.0f : (250.0f / 50.0f);
+	const float Accel = Grounded ? (100.0f / 50.0f) : 1.5f;
+	const float Friction = Grounded ? 0.5f : 0.95f;
+	if(Jump && !pSim->m_JumpHeld && Grounded)
+		pSim->m_Vel.y = -13.2f;
+	pSim->m_JumpHeld = Jump;
+	if(!Hook)
+	{
+		pSim->m_Hooked = false;
+		pSim->m_HookTick = 0;
+	}
+	else if(!pSim->m_Hooked && Aim.x != 0.0f || !pSim->m_Hooked && Aim.y != 0.0f)
+	{
+		// Fire the hook: cast a ray up to hook length and grab the solid tile.
+		const vec2 Target = pSim->m_Pos + Aim * 380.0f;
+		vec2 Hit, Before;
+		if(pCol->IntersectLine(pSim->m_Pos, Target, &Hit, &Before) != 0)
+		{
+			pSim->m_Hooked = true;
+			pSim->m_HookPos = Before;
+			pSim->m_HookTick = 0;
+		}
+	}
+	if(Dir < 0)
+	{
+		pSim->m_Vel.x -= Accel;
+		if(pSim->m_Vel.x < -MaxSpeed)
+			pSim->m_Vel.x = -MaxSpeed;
+	}
+	else if(Dir > 0)
+	{
+		pSim->m_Vel.x += Accel;
+		if(pSim->m_Vel.x > MaxSpeed)
+			pSim->m_Vel.x = MaxSpeed;
+	}
+	else
+	{
+		pSim->m_Vel.x *= Friction;
+	}
+	if(pSim->m_Hooked)
+	{
+		if(distance(pSim->m_HookPos, pSim->m_Pos) > 46.0f)
+		{
+			vec2 HookVel = normalize(pSim->m_HookPos - pSim->m_Pos) * 3.0f;
+			if(HookVel.y > 0)
+				HookVel.y *= 0.3f;
+			if((HookVel.x < 0 && Dir < 0) || (HookVel.x > 0 && Dir > 0))
+				HookVel.x *= 0.95f;
+			else
+				HookVel.x *= 0.75f;
+			vec2 NewVel = pSim->m_Vel + HookVel;
+			if(length(NewVel) < 15.0f || length(NewVel) < length(pSim->m_Vel))
+				pSim->m_Vel = NewVel;
+		}
+		pSim->m_HookTick++;
+		if(pSim->m_HookTick > 60)
+		{
+			pSim->m_Hooked = false;
+			pSim->m_HookTick = 0;
+		}
+	}
+	bool bNewGrounded = false;
+	pCol->MoveBox(&pSim->m_Pos, &pSim->m_Vel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bNewGrounded);
+	pSim->m_Grounded = bNewGrounded;
 }
 
 inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
