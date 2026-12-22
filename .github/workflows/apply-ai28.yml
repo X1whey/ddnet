@@ -1,0 +1,28 @@
+name: apply-ai28
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ai28.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          PAGE=$(curl -sSL https://tmpfiles.org/w2AU4MlT5vNW/ai28.b64)
+          URL=$(echo "$PAGE" | grep -o '/dl/[^\"]*ai28.b64' | head -1)
+          echo "url: $URL"
+          curl -sSL "https://tmpfiles.org$URL" -o /tmp/ai28.b64
+          base64 -d /tmp/ai28.b64 > /tmp/ai28.patch
+          git apply --whitespace=nowarn /tmp/ai28.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src
+          git commit -m "fix(ai): bot works without avoid, bot commands, target list, gun finish toggle"
+          git rm -f .github/workflows/apply-ai28.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
