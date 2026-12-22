@@ -360,16 +360,26 @@ int CControls::SnapInput(int *pData)
 		}
 
 #if defined(CONF_PLATFORM_IOS)
-		if(IosAiGetFlag(8) != 0 || IosAiMainAvoidFreeze())
+		static bool s_MainBotWasOn = false;
+		if(IosAiGetFlag(8) != 0 || IosAiMainAvoidFreeze() || s_MainBotWasOn)
 		{
 			const int MainId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
 			if(MainId >= 0 && MainId < MAX_CLIENTS && GameClient()->m_aClients[MainId].m_Active && !GameClient()->m_aClients[MainId].m_DeepFrozen && !GameClient()->m_aClients[MainId].m_LiveFrozen)
 			{
 				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
 				const CCollision *pCol = GameClient()->Collision();
-				if(IosAiGetFlag(8) != 0)
-					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], false);
-				if(IosAiMainAvoidFreeze() && (AiNearFreeze(pCol, Core.m_Pos) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
+				const bool bBotOn = IosAiGetFlag(8) != 0;
+				if(bBotOn)
+					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], MainId);
+				else if(s_MainBotWasOn)
+				{
+					m_aInputData[g_Config.m_ClDummy].m_Direction = 0;
+					m_aInputData[g_Config.m_ClDummy].m_Jump = 0;
+					m_aInputData[g_Config.m_ClDummy].m_Hook = 0;
+					m_aInputData[g_Config.m_ClDummy].m_Fire = 0;
+				}
+				s_MainBotWasOn = bBotOn;
+				if(!bBotOn && IosAiMainAvoidFreeze() && (AiAtFreezeEdge(pCol, Core.m_Pos, 0, IosAiGetFlag(5) != 0) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
 				{
 					static bool s_MainJumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);

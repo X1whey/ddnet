@@ -605,6 +605,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				Player.m_Vel = m_aClients[i].m_Predicted.m_Vel;
 				Player.m_Frozen = m_aClients[i].m_DeepFrozen || m_aClients[i].m_LiveFrozen;
 				Player.m_HookedMe = m_aClients[i].m_Predicted.HookedPlayer() == LocalId;
+				Player.m_HookedId = m_aClients[i].m_Predicted.HookedPlayer();
 				Player.m_HookState = m_aClients[i].m_Predicted.m_HookState;
 				Player.m_HookPos = m_aClients[i].m_Predicted.m_HookPos;
 				str_copy(Player.m_aName, m_aClients[i].m_aName);
@@ -632,16 +633,26 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 		}
 
 #if defined(CONF_PLATFORM_IOS)
-		if(IosAiGetFlag(7) != 0 || IosAiDummyAvoidFreeze())
+		static bool s_DummyBotWasOn = false;
+		if(IosAiGetFlag(7) != 0 || IosAiDummyAvoidFreeze() || s_DummyBotWasOn)
 		{
 			const int DummyId = m_aLocalIds[!g_Config.m_ClDummy];
 			if(DummyId >= 0 && DummyId < MAX_CLIENTS && m_aClients[DummyId].m_Active && !m_aClients[DummyId].m_DeepFrozen && !m_aClients[DummyId].m_LiveFrozen)
 			{
 				const CCharacterCore &Core = m_aClients[DummyId].m_Predicted;
 				const CCollision *pCol = Collision();
-				if(IosAiGetFlag(7) != 0)
-					AiBotStep(pCol, Core, &m_DummyInput, true);
-				if(IosAiDummyAvoidFreeze() && (AiNearFreeze(pCol, Core.m_Pos) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
+				const bool bBotOn = IosAiGetFlag(7) != 0;
+				if(bBotOn)
+					AiBotStep(pCol, Core, &m_DummyInput, DummyId);
+				else if(s_DummyBotWasOn)
+				{
+					m_DummyInput.m_Direction = 0;
+					m_DummyInput.m_Jump = 0;
+					m_DummyInput.m_Hook = 0;
+					m_DummyInput.m_Fire = 0;
+				}
+				s_DummyBotWasOn = bBotOn;
+				if(!bBotOn && IosAiDummyAvoidFreeze() && (AiAtFreezeEdge(pCol, Core.m_Pos, 0, IosAiGetFlag(5) != 0) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f))))
 				{
 					static bool s_JumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);

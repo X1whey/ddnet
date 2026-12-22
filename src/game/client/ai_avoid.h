@@ -90,6 +90,7 @@ struct CAiPlayer
 	vec2 m_Vel;
 	bool m_Frozen;
 	bool m_HookedMe; // this player's hook holds the local tee
+	int m_HookedId; // client id held by this player's hook, -1 if none
 	int m_HookState;
 	vec2 m_HookPos;
 	char m_aName[24];
@@ -385,7 +386,7 @@ inline bool AiPlanBetter(const CAiPlanNode &A, const CAiPlanNode &B)
 inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, vec2 UserAim, bool bAllowHook, bool bProjectiles, bool bLasers, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
 {
 	static const int s_aDirs[3] = {0, -1, 1};
-	const int AimCount = 32;
+	const int AimCount = 16;
 
 	std::vector<CAiPlanNode> vBeam;
 	CAiPlanNode Root;

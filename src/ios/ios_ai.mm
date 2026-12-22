@@ -661,6 +661,7 @@ static NSString *AiBaseUrl(NSString *pBase)
 	[pPrompt appendString:@" Чтобы выполнить действие, напиши отдельной строкой: CMD: <команда>. Можно несколько строк CMD."];
 	[pPrompt appendString:@" Других команд и shell не используй."];
 	[pPrompt appendString:@" Полезные команды: say <текст>, dummy_disconnect, dummy_connect, toggle cl_dummy, kill, pause, spectate <id>, disconnect, reconnect, bind <клавиша> \"<команда>\", unbind <клавиша>, toggle <настройка>, exec <файл>."];
+	[pPrompt appendString:@" Бот и уклонение (эти фразы понимаются сразу, без CMD): «бот статус», «бот вкл», «бот выкл», «бот основной вкл/выкл», «бот дама вкл/выкл», «цель ник» или «цель ник1, ник2», «цель все», «оружие вкл/выкл» (добивать дробовиком, гранатой, лазером). «цель» задаёт ники, которых бот атакует, и включает бота."];
 	NSString *pCfg = [self configDirFile];
 	if(pCfg != nil)
 	{

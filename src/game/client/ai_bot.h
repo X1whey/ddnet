@@ -115,11 +115,10 @@ inline vec2 AiBotLeadPos(const CAiPlayer &P, const CCharacterCore &Core, float T
 // Block bot: hooks the enemy, drags them into freeze/spikes and finishes with
 // the hammer. It only fights the nicks from the target list and anyone who
 // hooks the bot. It never fires a gun.
-inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, bool bDummy)
+inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, int LocalId)
 {
 	static unsigned s_Tick = 0;
 	s_Tick++;
-	(void)bDummy;
 
 	char aList[64];
 	aList[0] = 0;
@@ -130,7 +129,7 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	static unsigned s_AttackerTick = 0;
 	for(const CAiPlayer &P : AiPlayerList())
 	{
-		if(P.m_HookedMe && !P.m_Frozen && P.m_aName[0] != 0)
+		if(P.m_HookedId == LocalId && !P.m_Frozen && P.m_aName[0] != 0)
 		{
 			str_copy(s_aAttacker, P.m_aName);
 			s_AttackerTick = s_Tick;
@@ -167,8 +166,12 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	}
 	if(pTarget == nullptr)
 	{
+		// No target: let go of everything so no key stays stuck.
+		pInput->m_Direction = 0;
+		pInput->m_Jump = 0;
 		pInput->m_Hook = 0;
 		pInput->m_Fire = 0;
+		pInput->m_WantedWeapon = WEAPON_HAMMER + 1;
 		return false;
 	}
 
@@ -265,6 +268,30 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 
 	// Hammer: only when the enemy is in reach and the hit pushes them toward the goal.
 	const bool bHammerPushOk = !bGoal || dot(TargetPos - Core.m_Pos, GoalDir) > 0.0f;
+	// Bot takes a gun from its inventory (laser, grenade, shotgun) when the enemy
+	// is far between the bot and the goal.
+	if(bGun && !bHolding && bGoal && bHammerPushOk && Dist > 90.0f && Dist < 320.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+	{
+		int BestGun = -1;
+		for(int g : {WEAPON_LASER, WEAPON_GRENADE, WEAPON_SHOTGUN})
+		{
+			if(Core.m_aWeapons[g].m_Got)
+			{
+				BestGun = g;
+				break;
+			}
+		}
+		if(BestGun >= 0)
+		{
+			Wanted = BestGun + 1;
+			if(Core.m_ActiveWeapon == BestGun)
+			{
+				Aim = Delta / Dist;
+				if(Dist > 90.0f && (s_Tick % 10) < 3)
+					Fire = 1;
+			}
+		}
+	}
 	if(!bHolding && Dist < 78.0f && bHammerPushOk)
 	{
 		Aim = Delta / Dist;
@@ -297,6 +324,10 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		Fire = 0;
 	if(bGun && bGunWeapon && Dist >= 78.0f && !bHolding)
 		Wanted = Core.m_ActiveWeapon + 1;
+	if(bGun && !bGunWeapon && Dist >= 78.0f && !bHolding && Wanted == WEAPON_HAMMER + 1)
+	{
+		// keep the gun the bot picked above
+	}
 
 	// Never step into freeze or spikes.
 	if(!AiBotSafeStep(pCol, Core.m_Pos, Dir))
