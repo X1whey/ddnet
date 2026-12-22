@@ -112,9 +112,261 @@ inline vec2 AiBotLeadPos(const CAiPlayer &P, const CCharacterCore &Core, float T
 	return Pos;
 }
 
-// Block bot: hooks the enemy, drags them into freeze/spikes and finishes with
-// the hammer. It only fights the nicks from the target list and anyone who
-// hooks the bot. It never fires a gun.
+// ---- bot planner ----------------------------------------------------------
+// A small copy of the tee physics: the bot (position, velocity, hook) and the
+// target (position, velocity). A hammer hit pushes the target away from the
+// bot, a hook holds the target on the rope. The planner runs input sequences
+// through it and keeps the one that puts the target deepest into freeze while
+// the bot stays out of it.
+
+struct CAiBotSim
+{
+	vec2 m_Pos;
+	vec2 m_Vel;
+	bool m_Grounded;
+	bool m_JumpHeld;
+	// 0 idle, 1 flying, 2 holding the target
+	int m_HookState;
+	vec2 m_HookPos;
+	vec2 m_HookDir;
+	vec2 m_EnemyPos;
+	vec2 m_EnemyVel;
+	int m_HammerCd;
+	int m_HammerHits;
+	int m_HookHits;
+	int m_Tick;
+};
+
+inline void AiBotSimStep(const CCollision *pCol, CAiBotSim *pS, int Dir, bool Jump, bool Hook, vec2 Aim, bool Fire)
+{
+	if(pS->m_HammerCd > 0)
+		pS->m_HammerCd--;
+	bool Grounded = pCol->IsOnGround(pS->m_Pos, 28.0f);
+	if(pS->m_HookState == 1 || pS->m_HookState == 2)
+	{
+		// keep holding the rope while the hook button is down
+		if(!Hook)
+		{
+			pS->m_HookState = 0;
+			pS->m_HookPos = pS->m_Pos;
+		}
+	}
+	else if(Hook)
+	{
+		pS->m_HookState = 1;
+		pS->m_HookPos = pS->m_Pos + Aim * 42.0f;
+		pS->m_HookDir = Aim;
+	}
+	pS->m_Vel.y += 0.5f;
+	const float MaxSpeed = Grounded ? 10.0f : 5.0f;
+	const float Accel = Grounded ? 2.0f : 1.5f;
+	const float Friction = Grounded ? 0.5f : 0.95f;
+	if(Jump && !pS->m_JumpHeld && Grounded)
+		pS->m_Vel.y -= 13.2f;
+	pS->m_JumpHeld = Jump;
+	if(Dir < 0)
+	{
+		pS->m_Vel.x -= Accel;
+		if(pS->m_Vel.x < -MaxSpeed)
+			pS->m_Vel.x = -MaxSpeed;
+	}
+	else if(Dir > 0)
+	{
+		pS->m_Vel.x += Accel;
+		if(pS->m_Vel.x > MaxSpeed)
+			pS->m_Vel.x = MaxSpeed;
+	}
+	else
+		pS->m_Vel.x *= Friction;
+
+	if(pS->m_HookState == 1)
+	{
+		const vec2 Old = pS->m_HookPos;
+		vec2 New = Old + pS->m_HookDir * 80.0f;
+		if(distance(pS->m_Pos, New) > 380.0f)
+		{
+			pS->m_HookState = 0;
+			pS->m_HookPos = pS->m_Pos;
+		}
+		else
+		{
+			vec2 HitPos;
+			const bool bWall = pCol->IntersectLine(Old, New, &HitPos, nullptr) != 0;
+			if(AiPointSegmentDist(pS->m_EnemyPos, Old, New) < 24.0f)
+			{
+				pS->m_HookState = 2;
+				pS->m_HookPos = pS->m_EnemyPos;
+				pS->m_HookHits++;
+			}
+			else if(bWall || pCol->IsSolid(New.x, New.y))
+			{
+				pS->m_HookState = 0;
+				pS->m_HookPos = pS->m_Pos;
+			}
+			else
+				pS->m_HookPos = New;
+		}
+	}
+	if(pS->m_HookState == 2)
+	{
+		const float RopeLen = distance(pS->m_HookPos, pS->m_Pos);
+		if(RopeLen > 420.0f || distance(pS->m_HookPos, pS->m_EnemyPos) > 90.0f)
+		{
+			pS->m_HookState = 0;
+			pS->m_HookPos = pS->m_Pos;
+		}
+		else if(RopeLen > 46.0f)
+		{
+			const vec2 N = normalize(pS->m_HookPos - pS->m_Pos);
+			vec2 HookVel = N * 3.0f;
+			if(HookVel.y > 0)
+				HookVel.y *= 0.3f;
+			if((HookVel.x < 0 && Dir < 0) || (HookVel.x > 0 && Dir > 0))
+				HookVel.x *= 0.95f;
+			else
+				HookVel.x *= 0.75f;
+			const vec2 NewVel = pS->m_Vel + HookVel;
+			const float NewLen = length(NewVel);
+			if(NewLen < 15.0f || NewLen < length(pS->m_Vel))
+				pS->m_Vel = NewVel;
+		}
+	}
+	bool bNewGrounded = false;
+	pCol->MoveBox(&pS->m_Pos, &pS->m_Vel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bNewGrounded);
+	pS->m_Grounded = bNewGrounded;
+
+	// The target: pulled toward the bot on the rope, pushed by the hammer.
+	pS->m_EnemyVel.y += 0.5f;
+	const bool bEnemyGround = pCol->IsOnGround(pS->m_EnemyPos, 28.0f);
+	if(pS->m_HookState == 2)
+	{
+		const float RopeLen = distance(pS->m_Pos, pS->m_EnemyPos);
+		if(RopeLen > 46.0f)
+		{
+			vec2 Pull = normalize(pS->m_Pos - pS->m_EnemyPos) * 3.0f;
+			if(Pull.y > 0)
+				Pull.y *= 0.3f;
+			const vec2 NewVel = pS->m_EnemyVel + Pull;
+			if(length(NewVel) < 15.0f || length(NewVel) < length(pS->m_EnemyVel))
+				pS->m_EnemyVel = NewVel;
+		}
+		pS->m_HookPos = pS->m_EnemyPos;
+	}
+	if(bEnemyGround)
+		pS->m_EnemyVel.x *= 0.5f;
+	else
+		pS->m_EnemyVel.x *= 0.95f;
+	if(Fire && pS->m_HammerCd == 0 && distance(pS->m_Pos, pS->m_EnemyPos) < 82.0f)
+	{
+		const vec2 Push = normalize(pS->m_EnemyPos - pS->m_Pos);
+		pS->m_EnemyVel += Push * 9.0f + vec2(0.0f, -4.0f);
+		pS->m_HammerCd = 16;
+		pS->m_HammerHits++;
+	}
+	bool bEnemyNewGround = false;
+	pCol->MoveBox(&pS->m_EnemyPos, &pS->m_EnemyVel, vec2(28.0f, 28.0f), vec2(0.0f, 0.0f), &bEnemyNewGround);
+	pS->m_Tick++;
+}
+
+inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal, bool bGoal)
+{
+	float Score = 0.0f;
+	if(AiTouchesFreeze(pCol, S.m_Pos))
+		Score -= 400000.0f;
+	if(AiTouchesFreeze(pCol, S.m_EnemyPos))
+		Score += 400000.0f;
+	if(bGoal)
+	{
+		Score -= distance(S.m_EnemyPos, Goal) * 4.0f;
+		Score -= distance(S.m_Pos, Goal) * 0.3f;
+		if(AiBotPullHitsGoal(pCol, S.m_EnemyPos, S.m_Pos))
+			Score += 700.0f;
+		const vec2 GD = normalize(Goal - S.m_EnemyPos);
+		const vec2 Push = normalize(S.m_EnemyPos - S.m_Pos);
+		if(dot(GD, Push) > 0.3f)
+			Score += 150.0f;
+	}
+	else
+	{
+		Score += S.m_HookHits * 40.0f;
+	}
+	Score += S.m_HammerHits * 300.0f;
+	return Score;
+}
+
+struct CAiBotPlanNode
+{
+	CAiBotSim m_Sim;
+	int m_FirstDir;
+	int m_FirstJump;
+	int m_FirstHook;
+	vec2 m_FirstAim;
+	float m_Score;
+};
+
+// Runs input sequences through the bot physics. The best first action wins.
+inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal, bool bGoal, int Horizon, int BeamWidth, CAiBotPlanNode &Best)
+{
+	static const int s_aDirs[3] = {-1, 0, 1};
+	std::vector<CAiBotPlanNode> vBeam;
+	CAiBotPlanNode Root;
+	Root.m_Sim = Base;
+	Root.m_FirstDir = 0;
+	Root.m_FirstJump = 0;
+	Root.m_FirstHook = 0;
+	Root.m_FirstAim = vec2(0.0f, 0.0f);
+	Root.m_Score = -1e12f;
+	vBeam.push_back(Root);
+	for(int Depth = 0; Depth < Horizon; Depth++)
+	{
+		std::vector<CAiBotPlanNode> vNext;
+		vNext.reserve(vBeam.size() * 12);
+		for(const CAiBotPlanNode &Node : vBeam)
+		{
+			const bool bRope = Node.m_Sim.m_HookState == 2;
+			for(int Di = 0; Di < 3; Di++)
+			{
+				for(int Ji = 0; Ji < 2; Ji++)
+				{
+					for(int Hi = 0; Hi < 2; Hi++)
+					{
+						if(bRope && Hi == 0)
+							continue;
+						const int Dir = s_aDirs[Di];
+						const bool Jump = Ji != 0;
+						const bool Hook = Hi != 0;
+						CAiBotPlanNode Child = Node;
+						const vec2 Aim = normalize(Node.m_Sim.m_EnemyPos + Node.m_Sim.m_EnemyVel * 4.0f - Node.m_Sim.m_Pos + vec2(0.001f, 0.0f));
+						const bool bFire = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) < 76.0f;
+						AiBotSimStep(pCol, &Child.m_Sim, Dir, Jump, Hook, Aim, bFire);
+						if(Depth == 0)
+						{
+							Child.m_FirstDir = Dir;
+							Child.m_FirstJump = Jump ? 1 : 0;
+							Child.m_FirstHook = Hook ? 1 : 0;
+							Child.m_FirstAim = Aim;
+						}
+						Child.m_Score = AiBotSimScore(pCol, Child.m_Sim, Goal, bGoal);
+						// Prefer plans that finish the job earlier.
+						Child.m_Score -= (float)Depth * 2.0f;
+						vNext.push_back(Child);
+					}
+				}
+			}
+		}
+		std::sort(vNext.begin(), vNext.end(), [](const CAiBotPlanNode &A, const CAiBotPlanNode &B) { return A.m_Score > B.m_Score; });
+		if((int)vNext.size() > BeamWidth)
+			vNext.resize(BeamWidth);
+		vBeam.swap(vNext);
+	}
+	if(vBeam.empty())
+		return false;
+	Best = vBeam.front();
+	return true;
+}
+
+// Block bot: plans hook, drag and hammer hits in simulation and only fights
+// the nicks from the target list or anyone who hooked the bot.
 inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, int LocalId)
 {
 	static unsigned s_Tick = 0;
@@ -124,7 +376,6 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	aList[0] = 0;
 	IosAiBotTargetName(aList, sizeof(aList));
 
-	// Remember who hooked the bot and fight back for a few seconds.
 	static char s_aAttacker[24] = "";
 	static unsigned s_AttackerTick = 0;
 	for(const CAiPlayer &P : AiPlayerList())
@@ -137,7 +388,6 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	}
 	const bool bFightBack = s_aAttacker[0] != 0 && (s_Tick - s_AttackerTick) < 250;
 
-	// Pick the target: the attacker first, then the nearest nick from the list.
 	const CAiPlayer *pTarget = nullptr;
 	if(bFightBack)
 	{
@@ -166,7 +416,6 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	}
 	if(pTarget == nullptr)
 	{
-		// No target: let go of everything so no key stays stuck.
 		pInput->m_Direction = 0;
 		pInput->m_Jump = 0;
 		pInput->m_Hook = 0;
@@ -175,163 +424,73 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		return false;
 	}
 
-	const vec2 TargetPos = AiBotLeadPos(*pTarget, Core, 4.0f);
-	vec2 Delta = TargetPos - Core.m_Pos;
-	if(Delta.x == 0.0f && Delta.y == 0.0f)
-		Delta = vec2(1.0f, 0.0f);
-	const float Dist = length(Delta);
-
-	// Nearest freeze/spike tile to the enemy: where the enemy must be thrown.
+	const vec2 TargetPos = pTarget->m_Pos;
 	vec2 Goal;
 	const bool bGoal = AiBotFindGoal(pCol, TargetPos, &Goal, 340.0f);
-	vec2 GoalDir(1.0f, 0.0f);
-	if(bGoal)
-	{
-		vec2 GD = Goal - TargetPos;
-		const float GL = length(GD);
-		if(GL > 0.01f)
-			GoalDir = GD / GL;
-	}
 
-	int Dir = 0;
-	int Jump = 0;
-	int Hook = 0;
+	CAiBotSim Base;
+	Base.m_Pos = Core.m_Pos;
+	Base.m_Vel = Core.m_Vel;
+	Base.m_Grounded = pCol->IsOnGround(Core.m_Pos, 28.0f);
+	Base.m_JumpHeld = false;
+	Base.m_HookState = Core.m_HookState == HOOK_FLYING ? 1 : (Core.HookedPlayer() >= 0 || Core.m_HookState == HOOK_GRABBED ? 2 : 0);
+	Base.m_HookPos = Base.m_HookState ? Core.m_HookPos : Core.m_Pos;
+	Base.m_HookDir = Core.m_HookDir;
+	Base.m_EnemyPos = TargetPos;
+	Base.m_EnemyVel = pTarget->m_Vel;
+	Base.m_HammerCd = 0;
+	Base.m_HammerHits = 0;
+	Base.m_HookHits = 0;
+	Base.m_Tick = 0;
+
+	CAiBotPlanNode Best;
+	const int Horizon = 14;
+	const int BeamWidth = 14;
+	if(!AiBotSearch(pCol, Base, Goal, bGoal, Horizon, BeamWidth, Best))
+		return false;
+
+	int Dir = Best.m_FirstDir;
+	int Jump = Best.m_FirstJump;
+	int Hook = Best.m_FirstHook;
 	int Fire = 0;
 	int Wanted = WEAPON_HAMMER + 1;
-	vec2 Aim = Delta / Dist; // default aim at the enemy
-	const bool bGun = IosAiGetFlag(9) != 0;
+	vec2 Aim = normalize(TargetPos + pTarget->m_Vel * 4.0f - Core.m_Pos + vec2(0.001f, 0.0f));
+	if(Hook != 0 && Best.m_FirstAim.x != 0.0f && Best.m_FirstAim.y != 0.0f)
+		Aim = Best.m_FirstAim;
 
-	const int HookState = Core.m_HookState;
-	const bool bHolding = Core.HookedPlayer() >= 0 || HookState == HOOK_GRABBED;
-
+	const bool bHolding = Core.HookedPlayer() >= 0 || Core.m_HookState == HOOK_GRABBED;
 	if(bHolding)
-	{
-		// Hold the rope stretched and pick the step (left, stand, right) whose
-		// rope line from the enemy to the new bot position crosses the goal tile.
-		const float Step = 14.0f;
-		float BestScore = -1e9f;
-		for(int d = -1; d <= 1; d++)
-		{
-			const vec2 Cand = Core.m_Pos + vec2((float)d * Step, 0.0f);
-			if(AiTouchesFreeze(pCol, Cand))
-				continue;
-			const float CandDist = distance(TargetPos, Cand);
-			float Score = 0.0f;
-			if(bGoal)
-			{
-				if(AiBotPullHitsGoal(pCol, TargetPos, Cand))
-					Score += 1000.0f;
-				if(CandDist > 310.0f)
-					Score -= (CandDist - 310.0f);
-				else if(CandDist < 80.0f)
-					Score -= (80.0f - CandDist) * 3.0f;
-			}
-			else
-			{
-				// Without a goal keep the rope stretched, pulling the enemy toward us.
-				Score = CandDist;
-			}
-			if(Score > BestScore)
-			{
-				BestScore = Score;
-				Dir = d;
-			}
-		}
 		Hook = 1;
-	}
-	else
-	{
-		// Walk to the far side of the goal (or just toward the enemy without a goal).
-		vec2 Want = TargetPos;
-		if(bGoal)
-			Want = Goal + GoalDir * 40.0f;
-		const vec2 WD = Want - Core.m_Pos;
-		const float WDist = length(WD);
-		if(WDist > 10.0f)
-			Dir = WD.x > 4.0f ? 1 : (WD.x < -4.0f ? -1 : 0);
-		if(WD.y < -30.0f && Core.m_Vel.y >= -0.5f)
-			Jump = 1;
 
-		if(HookState == HOOK_FLYING)
-			Hook = 1;
-		else if(HookState == HOOK_IDLE)
-		{
-			// Throw only when the hook reaches the enemy, nothing solid is in the way
-			// and the bot already stands on the goal side of the enemy.
-			const bool bRightSide = !bGoal || dot(Core.m_Pos - TargetPos, GoalDir) > 0.0f;
-			if(Dist > 50.0f && Dist < 360.0f && (WDist < 110.0f || bRightSide) && bRightSide && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
-				Hook = 1;
-		}
-		else
-			Hook = 0; // retracting
-	}
+	const float Dist = distance(TargetPos, Core.m_Pos);
+	if(Dist < 78.0f)
+		Fire = 1;
 
-	// Hammer: only when the enemy is in reach and the hit pushes them toward the goal.
-	const bool bHammerPushOk = !bGoal || dot(TargetPos - Core.m_Pos, GoalDir) > 0.0f;
-	// Bot takes a gun from its inventory (laser, grenade, shotgun) when the enemy
-	// is far between the bot and the goal.
-	if(bGun && !bHolding && bGoal && bHammerPushOk && Dist > 90.0f && Dist < 320.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+	// Optional gun finish (flag 9, off by default): shoot a frozen target.
+	const bool bGun = IosAiGetFlag(9) != 0;
+	if(bGun && !bHolding && pTarget->m_Frozen && Dist > 70.0f && Dist < 320.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
 	{
-		int BestGun = -1;
 		for(int g : {WEAPON_LASER, WEAPON_GRENADE, WEAPON_SHOTGUN})
 		{
 			if(Core.m_aWeapons[g].m_Got)
 			{
-				BestGun = g;
+				Wanted = g + 1;
 				break;
 			}
 		}
-		if(BestGun >= 0)
+		if(Wanted != WEAPON_HAMMER + 1 && Core.m_ActiveWeapon == Wanted - 1)
 		{
-			Wanted = BestGun + 1;
-			if(Core.m_ActiveWeapon == BestGun)
-			{
-				Aim = Delta / Dist;
-				if(Dist > 90.0f && (s_Tick % 10) < 3)
-					Fire = 1;
-			}
-		}
-	}
-	if(!bHolding && Dist < 78.0f && bHammerPushOk)
-	{
-		Aim = Delta / Dist;
-		if(Core.m_ActiveWeapon == WEAPON_HAMMER && (s_Tick % 8) < 4)
-			Fire = 1;
-	}
-
-	// Optional gun finish (flag 9, off by default): when the bot holds the shotgun,
-	// grenade or laser and the enemy is between the bot and the goal, shoot to
-	// knock them into the freeze.
-	const bool bGunWeapon = Core.m_ActiveWeapon == WEAPON_SHOTGUN || Core.m_ActiveWeapon == WEAPON_GRENADE || Core.m_ActiveWeapon == WEAPON_LASER;
-	if(bGun && bGunWeapon && !bHolding && bGoal && bHammerPushOk && Dist > 70.0f && Dist < 320.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
-	{
-		Aim = Delta / Dist;
-		Wanted = Core.m_ActiveWeapon + 1;
-		if(Core.m_ActiveWeapon == WEAPON_GRENADE || Core.m_ActiveWeapon == WEAPON_LASER)
-		{
-			if((s_Tick % 12) < 3)
+			Aim = normalize(TargetPos - Core.m_Pos + vec2(0.001f, 0.0f));
+			if((s_Tick % 10) < 3)
 				Fire = 1;
+			else
+				Fire = 0;
 		}
-		else if((s_Tick % 8) < 3)
-			Fire = 1;
-		if(Dist < 90.0f)
-			Fire = 0;
 	}
-
-	// With the gun finish off the bot never shoots anything but the hammer. With
-	// it on, the guns fire only at the chosen target toward the goal.
-	if(Core.m_ActiveWeapon != WEAPON_HAMMER && !(bGun && bGunWeapon))
-		Fire = 0;
-	if(bGun && bGunWeapon && Dist >= 78.0f && !bHolding)
-		Wanted = Core.m_ActiveWeapon + 1;
-	if(bGun && !bGunWeapon && Dist >= 78.0f && !bHolding && Wanted == WEAPON_HAMMER + 1)
+	else if(Core.m_ActiveWeapon != WEAPON_HAMMER)
 	{
-		// keep the gun the bot picked above
+		Fire = 0;
 	}
-
-	// Never step into freeze or spikes.
-	if(!AiBotSafeStep(pCol, Core.m_Pos, Dir))
-		Dir = 0;
 
 	pInput->m_Direction = Dir;
 	pInput->m_Jump = Jump;
