@@ -588,6 +588,24 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 		AiProjectileList().swap(vProjectiles);
 		s_aPrevIds.swap(vIds);
 		s_aPrevFrom.swap(vFrom);
+		std::vector<CAiPlayer> vPlayers;
+		const int LocalId = m_aLocalIds[g_Config.m_ClDummy];
+		if(LocalId >= 0 && LocalId < MAX_CLIENTS)
+		{
+			const int LocalTeam = m_aClients[LocalId].m_Team;
+			for(int i = 0; i < MAX_CLIENTS; i++)
+			{
+				if(i == LocalId || i == m_aLocalIds[!g_Config.m_ClDummy] || !m_aClients[i].m_Active)
+					continue;
+				if(m_aClients[i].m_Team == LocalTeam && LocalTeam > 0)
+					continue;
+				CAiPlayer Player;
+				Player.m_Pos = m_aClients[i].m_Predicted.m_Pos;
+				Player.m_Vel = m_aClients[i].m_Predicted.m_Vel;
+				vPlayers.push_back(Player);
+			}
+		}
+		AiPlayerList().swap(vPlayers);
 	}
 #endif
 	if(!Dummy)

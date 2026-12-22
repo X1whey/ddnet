@@ -89,6 +89,41 @@ inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
 	return distance(P, A + AB * T);
 }
 
+struct CAiPlayer
+{
+	vec2 m_Pos;
+	vec2 m_Vel;
+};
+
+inline std::vector<CAiPlayer> &AiPlayerList()
+{
+	static std::vector<CAiPlayer> s_aPlayers;
+	return s_aPlayers;
+}
+
+inline float AiPlayerCost(vec2 Pos, int Tick)
+{
+	float Cost = 0.0f;
+	for(const CAiPlayer &P : AiPlayerList())
+	{
+		const vec2 At = P.m_Pos + P.m_Vel * (float)Tick;
+		const float Dist = distance(Pos, At);
+		if(Dist < 34.0f)
+			Cost += (34.0f - Dist) * 1.5f;
+	}
+	return Cost;
+}
+
+inline bool AiNearPlayer(vec2 Pos, float Radius)
+{
+	for(const CAiPlayer &P : AiPlayerList())
+	{
+		if(distance(Pos, P.m_Pos) < Radius)
+			return true;
+	}
+	return false;
+}
+
 struct CAiProjectile
 {
 	vec2 m_Pos;
@@ -272,6 +307,7 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0, bool b
 		if(Dist < 48.0f)
 			Cost += (48.0f - Dist) * 0.8f;
 	}
+	Cost += AiPlayerCost(Pos, Tick);
 	if(bProjectiles)
 		Cost += AiProjectileCost(Pos, Tick);
 	return Cost;
