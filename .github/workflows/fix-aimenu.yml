@@ -1,0 +1,134 @@
+name: Add AI settings page
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Patch sources
+        run: |
+          python3 - <<'PY'
+          import io
+          # 1) menus.h: add enum value and declaration
+          p='src/game/client/components/menus.h'
+          s=open(p).read()
+          if 'SETTINGS_AI,' not in s:
+              s=s.replace('\t\tSETTINGS_ASSETS,\n\t\tSETTINGS_CREDITS,', '\t\tSETTINGS_ASSETS,\n\t\tSETTINGS_AI,\n\t\tSETTINGS_CREDITS,')
+              s=s.replace('\tvoid RenderSettingsCredits(CUIRect MainView);', '\tvoid RenderSettingsAI(CUIRect MainView);\n\tvoid RenderSettingsCredits(CUIRect MainView);')
+          open(p,'w').write(s)
+          # 2) ios_ai.h: bridge functions
+          p='src/ios/ios_ai.h'
+          s=open(p).read()
+          if 'IosAiOpenPanel' not in s:
+              s=s.replace('#endif', 'void IosAiOpenPanel(void);\nvoid IosAiSetFlag(int Flag, int Value);\nint IosAiGetFlag(int Flag);\n\n#endif')
+          open(p,'w').write(s)
+          # 3) ios_ai.mm: openPanel method and bridge functions
+          p='src/ios/ios_ai.mm'
+          s=open(p).read()
+          if 'openPanelProgrammatically' not in s:
+              s=s.replace('- (void)onFabTap\n{', '''- (void)openPanelProgrammatically
+{
+\tif(self.panel == nil)
+\t\t[self buildPanel];
+\tself.panel.hidden = NO;
+\t[self bringSubviewToFront:self.panel];
+\t[self bringSubviewToFront:self.fab];
+\t[self reloadSettings];
+}
+
+- (void)onFabTap
+{''',1)
+              s += '''
+extern "C" void IosAiOpenPanel(void)
+{
+\tif(gAiOverlay != nil)
+\t\t[gAiOverlay openPanelProgrammatically];
+}
+
+extern "C" void IosAiSetFlag(int Flag, int Value)
+{
+\tNSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+\tNSString *pKey = nil;
+\tif(Flag == 0) pKey = kDefAvoidFreeze;
+\telse if(Flag == 1) pKey = kDefMainAvoidFreeze;
+\telse if(Flag == 2) pKey = kDefFreeOnly;
+\telse if(Flag == 3) pKey = kDefFastCommands;
+\tif(pKey != nil)
+\t\t[pDefaults setBool:Value != 0 forKey:pKey];
+}
+
+extern "C" int IosAiGetFlag(int Flag)
+{
+\tNSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
+\tNSString *pKey = nil;
+\tif(Flag == 0) pKey = kDefAvoidFreeze;
+\telse if(Flag == 1) pKey = kDefMainAvoidFreeze;
+\telse if(Flag == 2) pKey = kDefFreeOnly;
+\telse if(Flag == 3) pKey = kDefFastCommands;
+\tif(pKey == nil)
+\t\treturn 0;
+\treturn [pDefaults boolForKey:pKey] ? 1 : 0;
+}
+'''
+          open(p,'w').write(s)
+          # 4) menus_settings.cpp: include, tab, dispatch, page
+          p='src/game/client/components/menus_settings.cpp'
+          s=open(p).read()
+          if '#include <ios/ios_ai.h>' not in s:
+              s=s.replace('#include <game/client/components/menus.h>', '#include <game/client/components/menus.h>\n#include <ios/ios_ai.h>')
+          s=s.replace('\t\tLocalize("Assets"),\n\t\tLocalize("Credits")};', '\t\tLocalize("Assets"),\n\t\t"\xd0\x98\xd0\x98",\n\t\tLocalize("Credits")};')
+          s=s.replace('''\telse if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
+\t{
+\t\tGameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);''', '''\telse if(g_Config.m_UiSettingsPage == SETTINGS_AI)
+\t{
+\t\tGameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_GENERAL);
+\t\tRenderSettingsAI(MainView);
+\t}
+\telse if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
+\t{
+\t\tGameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_CREDITS);''')
+          s += '''
+void CMenus::RenderSettingsAI(CUIRect MainView)
+{
+#if defined(CONF_PLATFORM_IOS)
+\tCUIRect Button;
+\tMainView.HSplitTop(30.0f, &Button, &MainView);
+\tUi()->DoLabel(&Button, "\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0", 22.0f, TEXTALIGN_ML);
+\tMainView.HSplitTop(8.0f, nullptr, &MainView);
+\tstatic CButtonContainer s_aAIButtons[8];
+\tconst char *apFlags[4] = {"\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0 (dummy)", "\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0 (main)", "\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0", "\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0"};
+\tfor(int i = 0; i < 4; i++)
+\t{
+\t\tMainView.HSplitTop(26.0f, &Button, &MainView);
+\t\tif(DoButton_CheckBox(&s_aAIButtons[i], apFlags[i], IosAiGetFlag(i), &Button))
+\t\t\tIosAiSetFlag(i, IosAiGetFlag(i) ? 0 : 1);
+\t\tMainView.HSplitTop(4.0f, nullptr, &MainView);
+\t}
+\tMainView.HSplitTop(10.0f, nullptr, &MainView);
+\tMainView.HSplitTop(28.0f, &Button, &MainView);
+\tif(DoButton_Menu(&s_aAIButtons[4], "\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0 \xd0\xd0\xd0\xd0\xd0\xd0", 0, &Button))
+\t\tIosAiOpenPanel();
+#else
+\tUi()->DoLabel(&MainView, "iOS only", 14.0f, TEXTALIGN_ML);
+#endif
+}
+'''
+          open(p,'w').write(s)
+          print('patched')
+          PY
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A
+          git commit -m "feat(ios): AI page in DDNet settings"
+          git rm -f .github/workflows/fix-aimenu.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
