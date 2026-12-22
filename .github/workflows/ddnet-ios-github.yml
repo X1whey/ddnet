@@ -1,0 +1,53 @@
+name: Build DDNet iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ddnet-ios-github.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 90
+
+    env:
+      CARGO_HTTP_MULTIPLEXING: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Prepare macOS
+        run: |
+          if [ -d "/Applications/Xcode_26.2.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode_26.2.app/Contents/Developer"
+          fi
+          xcodebuild -version
+          rustup target add aarch64-apple-ios
+          rustup target add aarch64-apple-ios-sim
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2.9.2
+        with:
+          workspaces: ./
+
+      - name: Build iOS device app
+        run: |
+          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+
+      - name: Package IPA
+        run: |
+          mkdir -p artifacts Payload
+          cp -R build-ios-device/Release-iphoneos/DDNet.app Payload/
+          codesign --force --deep --sign - Payload/DDNet.app
+          zip -qry artifacts/DDNet.ipa Payload
+          ls -la artifacts
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: ddnet-ios
+          path: artifacts
