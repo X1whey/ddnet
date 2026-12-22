@@ -636,7 +636,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				if(AiNearFreeze(pCol, Core.m_Pos) || (IosAiGetFlag(5) != 0 && AiNearLaser(Core.m_Pos, 110.0f)) || (IosAiGetFlag(6) != 0 && AiNearProjectile(Core.m_Pos, 120.0f)))
 				{
 					static bool s_JumpToggle = false;
-					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState != 0);
+					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);
 				}
 			}
 		}

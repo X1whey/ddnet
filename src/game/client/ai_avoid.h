@@ -7,6 +7,7 @@
 #include <base/vmath.h>
 #include <generated/protocol.h>
 #include <game/collision.h>
+#include <game/gamecore.h>
 #include <game/mapitems.h>
 
 #if defined(CONF_PLATFORM_IOS)
@@ -28,34 +29,28 @@ inline bool AiIsFreezeAt(const CCollision *pCol, vec2 Pos)
 }
 
 // Checks the tee hitbox (28x28) around its center for freeze tiles.
+// The samples are 7 px apart, so any freeze tile that overlaps the hitbox
+// touches at least one sample.
 inline bool AiTouchesFreeze(const CCollision *pCol, vec2 Pos)
 {
-	static const vec2 s_aSamples[] = {
-		vec2(0.0f, 0.0f),
-		vec2(-14.0f, 0.0f),
-		vec2(14.0f, 0.0f),
-		vec2(0.0f, -14.0f),
-		vec2(0.0f, 14.0f),
-		vec2(-10.0f, -10.0f),
-		vec2(10.0f, -10.0f),
-		vec2(-10.0f, 10.0f),
-		vec2(10.0f, 10.0f),
-	};
-	for(const vec2 &Off : s_aSamples)
+	for(int iy = -2; iy <= 2; iy++)
 	{
-		if(AiIsFreezeAt(pCol, Pos + Off))
-			return true;
+		for(int ix = -2; ix <= 2; ix++)
+		{
+			if(AiIsFreezeAt(pCol, Pos + vec2(ix * 7.0f, iy * 7.0f)))
+				return true;
+		}
 	}
 	return false;
 }
 
-// True when there is any freeze tile near the tee, so the simulation is skipped
-// when it cannot matter.
+// True when there is any freeze tile near the tee (or below it, when falling),
+// so the simulation is skipped when it cannot matter.
 inline bool AiNearFreeze(const CCollision *pCol, vec2 Pos)
 {
-	for(int dy = -3; dy <= 3; dy++)
+	for(int dy = -4; dy <= 12; dy++)
 	{
-		for(int dx = -3; dx <= 3; dx++)
+		for(int dx = -4; dx <= 4; dx++)
 		{
 			if(AiIsFreezeAt(pCol, Pos + vec2(dx * 16.0f, dy * 16.0f)))
 				return true;
@@ -179,7 +174,8 @@ struct CAiAvoidSim
 	vec2 m_Vel;
 	bool m_Grounded;
 	bool m_JumpHeld;
-	int m_HookState; // 0 idle, 1 flying, 2 grabbed, 3 retracted
+	// Same numbers as CCharacterCore: 0 idle, 1 flying, 2 grabbed, 3 retracted.
+	int m_HookState;
 	vec2 m_HookPos;
 	vec2 m_HookDir;
 	int m_HookTick;
@@ -194,15 +190,12 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	// handle hook input like CCharacterCore::Tick
 	if(Hook)
 	{
-		if(pSim->m_HookState == 0 || pSim->m_HookState == 3)
+		if(pSim->m_HookState == 0)
 		{
-			if(pSim->m_HookState == 0)
-			{
-				pSim->m_HookState = 1;
-				pSim->m_HookPos = pSim->m_Pos + Aim * 42.0f;
-				pSim->m_HookDir = Aim;
-				pSim->m_HookTick = 0;
-			}
+			pSim->m_HookState = 1;
+			pSim->m_HookPos = pSim->m_Pos + Aim * 42.0f;
+			pSim->m_HookDir = Aim;
+			pSim->m_HookTick = 0;
 		}
 	}
 	else
@@ -292,6 +285,8 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0, bool bProjectiles = true, bool bLasers = true)
 {
 	float Cost = 0.0f;
+	if(AiTouchesFreeze(pCol, Pos))
+		Cost += 1000.0f;
 	static const vec2 s_aProbe[] = {
 		vec2(28.0f, 0.0f), vec2(-28.0f, 0.0f), vec2(0.0f, 28.0f), vec2(0.0f, -28.0f),
 		vec2(20.0f, 20.0f), vec2(-20.0f, 20.0f), vec2(20.0f, -20.0f), vec2(-20.0f, -20.0f),
@@ -323,8 +318,8 @@ inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos, int Tick = 0, bool 
 	if(AiTouchesFreeze(pCol, Pos))
 		return true;
 	static const vec2 s_aEdge[] = {
-		vec2(-15.0f, 0.0f), vec2(15.0f, 0.0f), vec2(0.0f, -15.0f), vec2(0.0f, 15.0f),
-		vec2(-11.0f, -11.0f), vec2(11.0f, -11.0f), vec2(-11.0f, 11.0f), vec2(11.0f, 11.0f),
+		vec2(-17.0f, 0.0f), vec2(17.0f, 0.0f), vec2(0.0f, -17.0f), vec2(0.0f, 17.0f),
+		vec2(-13.0f, -13.0f), vec2(13.0f, -13.0f), vec2(-13.0f, 13.0f), vec2(13.0f, 13.0f),
 	};
 	for(const vec2 &Off : s_aEdge)
 	{
@@ -356,16 +351,11 @@ inline bool AiPlanBetter(const CAiPlanNode &A, const CAiPlanNode &B)
 }
 
 // Runs beam search over direction, jump and hook inputs.
-// bAllowHook: try firing the hook in several directions on the first tick.
-inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, bool UserHook, bool bAllowHook, bool bProjectiles, bool bLasers, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
+// bAllowHook: try firing the hook in 32 directions on the first tick.
+inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int UserDir, bool UserJump, vec2 UserAim, bool bAllowHook, bool bProjectiles, bool bLasers, int LastDir, int Horizon, int BeamWidth, CAiPlanNode &Best)
 {
-	static const vec2 s_aAims[16] = {
-		vec2(1.0f, 0.0f), vec2(0.9239f, 0.3827f), vec2(0.7071f, 0.7071f), vec2(0.3827f, 0.9239f),
-		vec2(0.0f, 1.0f), vec2(-0.3827f, 0.9239f), vec2(-0.7071f, 0.7071f), vec2(-0.9239f, 0.3827f),
-		vec2(-1.0f, 0.0f), vec2(-0.9239f, -0.3827f), vec2(-0.7071f, -0.7071f), vec2(-0.3827f, -0.9239f),
-		vec2(0.0f, -1.0f), vec2(0.3827f, -0.9239f), vec2(0.7071f, -0.7071f), vec2(0.9239f, -0.3827f),
-	};
 	static const int s_aDirs[3] = {0, -1, 1};
+	const int AimCount = 32;
 
 	std::vector<CAiPlanNode> vBeam;
 	CAiPlanNode Root;
@@ -388,26 +378,27 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 			{
 				for(int Ji = 0; Ji < 2; Ji++)
 				{
-					bool aHook[17];
-					vec2 aAim[17];
+					bool aHook[33];
+					vec2 aAim[33];
 					int HookCount = 1;
-					if(Depth == 0 && bAllowHook && Node.m_Sim.m_HookState == 0 && !UserHook)
+					if(Depth == 0 && bAllowHook && Node.m_Sim.m_HookState == 0)
 					{
-						for(int A = 0; A < 16; A++)
+						for(int A = 0; A < AimCount; A++)
 						{
+							const float Ang = (float)A / (float)AimCount * 2.0f * pi;
 							aHook[A] = true;
-							aAim[A] = s_aAims[A];
+							aAim[A] = vec2(cosf(Ang), sinf(Ang));
 						}
-						aHook[16] = false;
-						aAim[16] = vec2(0.0f, 0.0f);
-						HookCount = 17;
+						aHook[AimCount] = false;
+						aAim[AimCount] = vec2(0.0f, 0.0f);
+						HookCount = AimCount + 1;
 					}
 					else
 					{
-						aHook[0] = Node.m_Sim.m_HookState != 0;
-						if(Depth == 0 && Node.m_Sim.m_HookState == 0 && UserHook)
-							aHook[0] = true;
-						aAim[0] = vec2(0.0f, 0.0f);
+						aHook[0] = Node.m_Sim.m_HookState == 1 || Node.m_Sim.m_HookState == 2;
+						aAim[0] = Node.m_Sim.m_HookState == 2 ? vec2(0.0f, 0.0f) : UserAim;
+						if(aHook[0] && aAim[0].x == 0.0f && aAim[0].y == 0.0f)
+							aAim[0] = vec2(0.0f, -1.0f);
 					}
 					for(int Hi = 0; Hi < HookCount; Hi++)
 					{
@@ -422,7 +413,7 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 							Child.m_FirstHook = aHook[Hi] ? 1 : 0;
 							Child.m_FirstAim = aAim[Hi];
 						}
-						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bLasers))
+						if(AiAtFreezeEdge(pCol, Child.m_Sim.m_Pos, Child.m_Sim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(Child.m_Sim.m_Pos, 22.0f)))
 							Child.m_Cost += 100000 * (Horizon - Depth);
 						else
 						{
@@ -435,8 +426,6 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 							Child.m_Dev += 2;
 						if(Dir != LastDir)
 							Child.m_Dev += 8;
-						if(Depth == 0 && aHook[Hi] && !UserHook)
-							Child.m_Dev += 1;
 						vNext.push_back(Child);
 					}
 				}
@@ -456,7 +445,10 @@ inline bool AiSearchPlan(const CCollision *pCol, const CAiAvoidSim &BaseSim, int
 // Searches input sequences for the next ticks (direction, jump and hook) with
 // the real movement physics, so the tee can escape freeze, lasers and bad
 // situations. It keeps the user's input whenever that is safe.
-inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle, bool bHooked)
+// When the tee is falling and no steering helps, it fires the hook at a solid
+// tile, keeps the hook held while it flies and pulls, and releases it once the
+// tee is safe on ground.
+inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle, int HookState, vec2 HookPos, vec2 HookDir)
 {
 	// Undo the previous tick's override if the game still carries it, so the
 	// avoider never leaves a key stuck down.
@@ -471,6 +463,11 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	static int s_ForcedTargetFromY = 0;
 	static int s_LastDir = 0;
 	static int s_LastDirAge = 0;
+	// Rescue hook state: 0 none, 1 hook flying, 2 hook grabbed.
+	static int s_RescuePhase = 0;
+	static vec2 s_RescueAim = vec2(0.0f, 0.0f);
+	static int s_RescueTicks = 0;
+
 	if(s_ForcedDir && pInput->m_Direction == s_ForcedDirTo)
 		pInput->m_Direction = s_ForcedDirFrom;
 	if(s_ForcedJump && pInput->m_Jump == 1)
@@ -485,21 +482,53 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	s_ForcedDir = false;
 	s_ForcedJump = false;
 	s_ForcedHook = false;
-	// When the tee is currently hooked by the player, stand back and let the
-	// player fly.
-	if(bHooked)
-		return false;
+
+	// Map the real hook state to the simulation's states.
+	int SimHook = 0;
+	if(HookState == HOOK_FLYING)
+		SimHook = 1;
+	else if(HookState == HOOK_GRABBED)
+		SimHook = 2;
+	const bool HookIdle = HookState == HOOK_IDLE;
+	if(s_RescuePhase > 0 && SimHook == 0)
+	{
+		// The hook retracted or was released.
+		s_RescuePhase = 0;
+		s_RescueTicks = 0;
+	}
+	if(s_RescuePhase > 0)
+	{
+		s_RescueTicks++;
+		if(s_RescueTicks > 75)
+		{
+			// Never keep the hook forced for too long.
+			s_RescuePhase = 0;
+			s_RescueTicks = 0;
+		}
+	}
 
 	const int UserDir = pInput->m_Direction;
 	const bool UserJump = (pInput->m_Jump & 1) != 0;
 	const bool UserHook = (pInput->m_Hook & 1) != 0;
+	vec2 UserAim = vec2(0.0f, 0.0f);
+	{
+		const float AimLen = sqrtf((float)pInput->m_TargetX * (float)pInput->m_TargetX + (float)pInput->m_TargetY * (float)pInput->m_TargetY);
+		if(AimLen > 0.001f)
+			UserAim = vec2((float)pInput->m_TargetX / AimLen, (float)pInput->m_TargetY / AimLen);
+	}
 	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
 	int Horizon = IosAiGetInt(0);
 	if(Horizon < 8)
 		Horizon = 8;
 	else if(Horizon > 20)
 		Horizon = 20;
-	const int BeamWidth = 20;
+	if(!Grounded)
+	{
+		Horizon += 8;
+		if(Horizon > 32)
+			Horizon = 32;
+	}
+	const int BeamWidth = 24;
 	const bool bUseHook = IosAiGetFlag(4) != 0;
 	const bool bLasers = IosAiGetFlag(5) != 0;
 	const bool bProjectiles = IosAiGetFlag(6) != 0;
@@ -509,9 +538,74 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	BaseSim.m_Vel = Vel;
 	BaseSim.m_Grounded = Grounded;
 	BaseSim.m_JumpHeld = UserJump;
-	BaseSim.m_HookState = 0;
+	BaseSim.m_HookState = SimHook;
+	BaseSim.m_HookPos = SimHook != 0 ? HookPos : Pos;
+	BaseSim.m_HookDir = SimHook == 1 ? HookDir : vec2(0.0f, 0.0f);
 	BaseSim.m_HookTick = 0;
 	BaseSim.m_Tick = 0;
+
+	// Active rescue: keep the hook held and steer away from danger.
+	if(s_RescuePhase > 0 && SimHook != 0)
+	{
+		s_ForcedHook = true;
+		s_ForcedHookFrom = pInput->m_Hook;
+		s_ForcedTargetFromX = pInput->m_TargetX;
+		s_ForcedTargetFromY = pInput->m_TargetY;
+		pInput->m_Hook = 1;
+		if(s_RescueAim.x == 0.0f && s_RescueAim.y == 0.0f)
+		{
+			const float Len = length(HookPos - Pos);
+			s_RescueAim = Len > 0.001f ? (HookPos - Pos) / Len : vec2(0.0f, -1.0f);
+		}
+		pInput->m_TargetX = (int)(s_RescueAim.x * 100.0f);
+		pInput->m_TargetY = (int)(s_RescueAim.y * 100.0f);
+
+		CAiAvoidSim UserSim = BaseSim;
+		bool bSafe = true;
+		for(int i = 0; i < Horizon && bSafe; i++)
+		{
+			AiAvoidStep(pCol, &UserSim, UserDir, UserJump, true, s_RescueAim);
+			if(AiAtFreezeEdge(pCol, UserSim.m_Pos, UserSim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(UserSim.m_Pos, 22.0f)))
+				bSafe = false;
+		}
+		const bool bSafeNow = !AiAtFreezeEdge(pCol, Pos, 0, bLasers) && Grounded;
+		if(SimHook == 2 && bSafe && bSafeNow)
+		{
+			// Safe on ground: release the hook.
+			pInput->m_Hook = 0;
+			pInput->m_TargetX = s_ForcedTargetFromX;
+			pInput->m_TargetY = s_ForcedTargetFromY;
+			s_ForcedHook = false;
+			s_RescuePhase = 0;
+			s_RescueTicks = 0;
+			return true;
+		}
+		if(bSafe)
+			return false;
+		CAiPlanNode Best;
+		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
+		{
+			const int BestDir = Best.m_FirstDir;
+			const bool BestJump = Best.m_FirstJump != 0;
+			if(BestDir != UserDir)
+			{
+				s_ForcedDir = true;
+				s_ForcedDirFrom = UserDir;
+				s_ForcedDirTo = BestDir;
+				pInput->m_Direction = BestDir;
+			}
+			if(BestJump && !UserJump)
+			{
+				s_ForcedJump = true;
+				s_ForcedJumpFrom = pInput->m_Jump;
+				pInput->m_Jump = 1;
+				*pJumpToggle = true;
+			}
+			s_LastDir = BestDir;
+			s_LastDirAge = 4;
+		}
+		return true;
+	}
 
 	// Is the user's own input safe for the whole horizon? Then do nothing.
 	{
@@ -519,8 +613,8 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 		bool bSafe = true;
 		for(int i = 0; i < Horizon && bSafe; i++)
 		{
-			AiAvoidStep(pCol, &Sim, UserDir, UserJump, UserHook, vec2(0.0f, 0.0f));
-			if(AiTouchesFreeze(pCol, Sim.m_Pos) || (bLasers && AiNearLaser(Sim.m_Pos, 22.0f, Sim.m_Tick)) || (bProjectiles && AiNearProjectile(Sim.m_Pos, 22.0f)))
+			AiAvoidStep(pCol, &Sim, UserDir, UserJump, UserHook, UserAim);
+			if(AiAtFreezeEdge(pCol, Sim.m_Pos, Sim.m_Tick, bLasers) || (bProjectiles && AiNearProjectile(Sim.m_Pos, 22.0f)))
 				bSafe = false;
 		}
 		if(bSafe)
@@ -533,13 +627,13 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	if(s_LastDirAge <= 0)
 		s_LastDir = UserDir;
 	CAiPlanNode Best;
-	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
+	if(!AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, false, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, Best))
 		return false;
-	if(Best.m_Cost > 0 && bUseHook)
+	if(Best.m_Cost > 0 && bUseHook && HookIdle)
 	{
-		// No safe plan without the hook: try firing it in 16 directions.
+		// No safe plan without the hook: try firing it in 32 directions.
 		CAiPlanNode BestHook;
-		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserHook, true, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, BestHook))
+		if(AiSearchPlan(pCol, BaseSim, UserDir, UserJump, UserAim, true, bProjectiles, bLasers, s_LastDir, Horizon, BeamWidth, BestHook))
 		{
 			if(AiPlanScore(BestHook) < AiPlanScore(Best))
 				Best = BestHook;
@@ -547,7 +641,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	}
 	const int BestDir = Best.m_FirstDir;
 	const bool BestJump = Best.m_FirstJump != 0;
-	const bool BestHookFire = Best.m_FirstHook != 0 && !UserHook;
+	const bool BestHookFire = Best.m_FirstHook != 0 && !UserHook && HookIdle;
 	if(BestDir == UserDir && BestJump == UserJump && !BestHookFire)
 		return false;
 	if(BestDir != UserDir)
@@ -575,6 +669,9 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 		pInput->m_Hook = 1;
 		pInput->m_TargetX = (int)(Best.m_FirstAim.x * 100.0f);
 		pInput->m_TargetY = (int)(Best.m_FirstAim.y * 100.0f);
+		s_RescuePhase = 1;
+		s_RescueAim = Best.m_FirstAim;
+		s_RescueTicks = 0;
 	}
 	s_LastDirAge--;
 	return true;
