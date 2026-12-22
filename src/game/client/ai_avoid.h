@@ -98,74 +98,92 @@ inline void AiAvoidStep(const CCollision *pCol, CAiAvoidSim *pSim, int Dir, bool
 	pSim->m_Grounded = bNewGrounded;
 }
 
-// Simulates the tee with the user's input, except the first tick uses
-// (Dir, Jump), and returns a penalty (bigger = hits freeze sooner).
-inline int AiAvoidEval(const CCollision *pCol, vec2 Pos, vec2 Vel, bool Grounded, bool UserJump, int UserDir, int Dir, bool Jump)
+// Returns true when the tee hitbox is on or very close to a freeze tile.
+inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 {
-	const int Horizon = 45;
-	CAiAvoidSim Sim;
-	Sim.m_Pos = Pos;
-	Sim.m_Vel = Vel;
-	Sim.m_Grounded = Grounded;
-	Sim.m_JumpHeld = UserJump;
-	int Penalty = 0;
-	for(int i = 0; i < Horizon; i++)
+	if(AiTouchesFreeze(pCol, Pos))
+		return true;
+	// One pixel lookahead on every side so the reaction happens right at the
+	// border of the freeze zone instead of several tiles early.
+	static const vec2 s_aEdge[] = {
+		vec2(-15.0f, 0.0f), vec2(15.0f, 0.0f), vec2(0.0f, -15.0f), vec2(0.0f, 15.0f),
+	};
+	for(const vec2 &Off : s_aEdge)
 	{
-		const int d = i == 0 ? Dir : UserDir;
-		const bool j = i == 0 ? Jump : UserJump;
-		AiAvoidStep(pCol, &Sim, d, j);
-		if(AiTouchesFreeze(pCol, Sim.m_Pos))
-			Penalty += (Horizon - i) * 10;
+		if(AiIsFreezeAt(pCol, Pos + Off))
+			return true;
 	}
-	return Penalty;
+	return false;
 }
 
-// Adjusts pInput to steer away from freeze tiles. Works together with the
-// player's own input: nothing changes while the current input is safe, and only
-// the tick that would walk into freeze is modified. Returns true when input was
-// changed.
+// Runs the next tick with the user's input. Returns true only when that tick
+// touches freeze: the whole reaction is decided on the very tick before the
+// tee would enter the freeze zone, never earlier.
 inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle)
 {
-	const bool Grounded = pCol->IsOnGround(Pos, 28.0f);
 	const int UserDir = pInput->m_Direction;
 	const bool UserJump = (pInput->m_Jump & 1) != 0;
-	const int BasePenalty = AiAvoidEval(pCol, Pos, Vel, Grounded, UserJump, UserDir, UserDir, UserJump);
-	if(BasePenalty == 0)
+
+	// Where the tee ends up on the next tick if nothing is changed.
+	CAiAvoidSim Next;
+	Next.m_Pos = Pos;
+	Next.m_Vel = Vel;
+	Next.m_Grounded = pCol->IsOnGround(Pos, 28.0f);
+	Next.m_JumpHeld = UserJump;
+	AiAvoidStep(pCol, &Next, UserDir, UserJump);
+	if(!AiAtFreezeEdge(pCol, Next.m_Pos))
 		return false;
 
-	int BestDir = UserDir;
-	int BestJump = UserJump ? 1 : 0;
-	// Cost breaks ties: keep the user's direction and avoid jumping.
+	// The next tick enters freeze. Try every input for this tick and pick the
+	// one that leaves the freeze zone fastest with the smallest deviation.
 	int BestCost = 1000000;
+	int BestDir = UserDir;
+	bool BestJump = UserJump;
 	const int aDirs[3] = {0, -1, 1};
 	for(int Di = 0; Di < 3; Di++)
 	{
-		const int Dir = aDirs[Di];
 		for(int Ji = 0; Ji < 2; Ji++)
 		{
+			const int Dir = aDirs[Di];
 			const bool Jump = Ji != 0;
 			if(Jump && UserJump)
 				continue;
-			if(Dir == UserDir && Jump == UserJump)
-				continue;
-			const int Pen = AiAvoidEval(pCol, Pos, Vel, Grounded, UserJump, UserDir, Dir, Jump);
-			int Cost = Pen * 1000;
+			CAiAvoidSim Sim;
+			Sim.m_Pos = Pos;
+			Sim.m_Vel = Vel;
+			Sim.m_Grounded = pCol->IsOnGround(Pos, 28.0f);
+			Sim.m_JumpHeld = UserJump;
+			// This tick uses the candidate, the next 8 ticks keep the user input.
+			AiAvoidStep(pCol, &Sim, Dir, Jump);
+			int FreezeTicks = 0;
+			int FirstHit = 0;
+			for(int i = 0; i < 9; i++)
+			{
+				if(i > 0)
+					AiAvoidStep(pCol, &Sim, UserDir, UserJump);
+				if(AiAtFreezeEdge(pCol, Sim.m_Pos))
+				{
+					FreezeTicks++;
+					if(FirstHit == 0)
+						FirstHit = i + 1;
+				}
+			}
+			int Cost = FreezeTicks * 10000 + (FirstHit ? (10 - FirstHit) * 500 : 0);
 			if(Dir != UserDir)
-				Cost += Dir == 0 ? 20 : 40;
+				Cost += Dir == 0 ? 30 : 60;
 			if(Jump != UserJump)
-				Cost += 30;
+				Cost += 40;
 			if(Cost < BestCost)
 			{
 				BestCost = Cost;
 				BestDir = Dir;
-				BestJump = Jump ? 1 : 0;
+				BestJump = Jump;
 			}
 		}
 	}
-	if(BestCost >= BasePenalty * 1000)
+	if(BestDir == UserDir && BestJump == UserJump)
 		return false;
-	if(BestDir != UserDir)
-		pInput->m_Direction = BestDir;
+	pInput->m_Direction = BestDir;
 	if(BestJump && !UserJump)
 	{
 		// A jump only fires on the rising edge of the input.

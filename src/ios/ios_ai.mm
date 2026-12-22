@@ -48,7 +48,7 @@ static NSString *const kDefFastCommands = @"ai.fastcommands";
 static NSArray *AiProviders(void)
 {
 	return @[
-		@{@"name": @"OpenRouter", @"base": @"https://openrouter.ai/api/v1", @"needsKey": @NO, @"freeOnly": @YES},
+		@{@"name": @"OpenRouter", @"base": @"https://openrouter.ai/api/v1", @"needsKey": @YES, @"freeOnly": @YES},
 		@{@"name": @"Groq", @"base": @"https://api.groq.com/openai/v1", @"needsKey": @YES, @"freeOnly": @NO},
 		@{@"name": @"Cerebras", @"base": @"https://api.cerebras.ai/v1", @"needsKey": @YES, @"freeOnly": @NO},
 		@{@"name": @"Google Gemini", @"base": @"https://generativelanguage.googleapis.com/v1beta/openai", @"needsKey": @YES, @"freeOnly": @NO},
@@ -69,6 +69,23 @@ static NSDictionary *AiProviderNamed(NSString *pName)
 static NSString *AiProviderDefaultBase(NSString *pName)
 {
 	return AiProviderNamed(pName)[@"base"];
+}
+
+static NSString *AiTrim(NSString *pStr)
+{
+	return [(pStr ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+static NSString *AiBaseUrl(NSString *pBase)
+{
+	NSString *p = AiTrim(pBase);
+	while([p hasSuffix:@"/"])
+		p = [p substringToIndex:p.length - 1];
+	if([p hasSuffix:@"/chat/completions"])
+		p = [p substringToIndex:p.length - 17];
+	else if([p hasSuffix:@"/models"])
+		p = [p substringToIndex:p.length - 7];
+	return p;
 }
 
 @interface AiOverlay : UIView <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, SFSpeechRecognizerDelegate>
@@ -605,15 +622,15 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 {
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	NSString *pOver = [d stringForKey:[self defaultsKey:@"ai.base" provider:pProvider]];
-	if(pOver != nil && pOver.length > 0)
-		return pOver;
+	if(pOver != nil && AiBaseUrl(pOver).length > 0)
+		return AiBaseUrl(pOver);
 	return AiProviderDefaultBase(pProvider);
 }
 
 - (NSString *)keyForProvider:(NSString *)pProvider
 {
 	NSString *pKey = [[NSUserDefaults standardUserDefaults] stringForKey:[self defaultsKey:@"ai.key" provider:pProvider]];
-	return pKey ?: @"";
+	return AiTrim(pKey);
 }
 
 - (NSString *)modelForProvider:(NSString *)pProvider
@@ -652,6 +669,11 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 		[pMsgs addObject:self.messages[i]];
 
 	NSDictionary *pBody = @{@"model": pModel, @"messages": pMsgs, @"temperature": @0.4, @"stream": @NO};
+	if([AiProviderNamed(pProvider)[@"needsKey"] boolValue] && pKey.length == 0)
+	{
+		[self appendChatLine:@"Вставь API ключ в «Настройки» → «Ключ и адрес API»."];
+		return;
+	}
 	NSString *pUrl = [pBase stringByAppendingString:@"/chat/completions"];
 	NSMutableURLRequest *pReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:pUrl]];
 	pReq.HTTPMethod = @"POST";
@@ -1008,7 +1030,13 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 
 - (void)addFieldToCell:(UITableViewCell *)pCell tag:(NSInteger)tag placeholder:(NSString *)pPlaceholder secure:(BOOL)bSecure value:(NSString *)pValue
 {
+	for(UIView *pSub in [pCell.contentView.subviews copy])
+	{
+		if([pSub isKindOfClass:[UITextField class]] || pSub.tag == 103)
+			[pSub removeFromSuperview];
+	}
 	UITextField *pField = [[UITextField alloc] initWithFrame:CGRectMake(14, 4, pCell.contentView.bounds.size.width - 28 - (tag == 101 ? 88 : 0), 36)];
+	pField.delegate = self;
 	pField.tag = tag;
 	pField.placeholder = pPlaceholder;
 	pField.secureTextEntry = bSecure;
@@ -1061,11 +1089,12 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	}
 	if(pIdx.section == 2)
 	{
-		UITableViewCell *pCell = [self makeCell:@"field"];
+		UITableViewCell *pCell = [self makeCell:pIdx.row == 0 ? @"keyfield" : @"basefield"];
 		if(pIdx.row == 0)
 		{
 			[self addFieldToCell:pCell tag:101 placeholder:@"API ключ" secure:NO value:[self keyForProvider:pProvider]];
 			UIButton *pPaste = [UIButton buttonWithType:UIButtonTypeSystem];
+			pPaste.tag = 103;
 			pPaste.frame = CGRectMake(pCell.contentView.bounds.size.width - 92, 4, 84, 36);
 			[pPaste setTitle:@"Вставить" forState:UIControlStateNormal];
 			[pPaste setTitleColor:[UIColor colorWithRed:0.3 green:0.65 blue:1.0 alpha:1.0] forState:UIControlStateNormal];
@@ -1193,11 +1222,12 @@ static NSString *AiProviderDefaultBase(NSString *pName)
 	NSString *pProvider = [self currentProvider];
 	if(pField.tag == 101)
 	{
-		[[NSUserDefaults standardUserDefaults] setObject:pField.text ?: @"" forKey:[self defaultsKey:@"ai.key" provider:pProvider]];
+		[[NSUserDefaults standardUserDefaults] setObject:AiTrim(pField.text) forKey:[self defaultsKey:@"ai.key" provider:pProvider]];
 	}
 	else if(pField.tag == 102)
 	{
-		[[NSUserDefaults standardUserDefaults] setObject:pField.text ?: @"" forKey:[self defaultsKey:@"ai.base" provider:pProvider]];
+		NSString *pBase = AiBaseUrl(pField.text);
+		[[NSUserDefaults standardUserDefaults] setObject:pBase forKey:[self defaultsKey:@"ai.base" provider:pProvider]];
 	}
 }
 
