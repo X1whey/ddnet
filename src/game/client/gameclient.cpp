@@ -604,6 +604,9 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				Player.m_Pos = m_aClients[i].m_Predicted.m_Pos;
 				Player.m_Vel = m_aClients[i].m_Predicted.m_Vel;
 				Player.m_Frozen = m_aClients[i].m_DeepFrozen || m_aClients[i].m_LiveFrozen;
+				Player.m_HookedMe = m_aClients[i].m_Predicted.HookedPlayer() == LocalId;
+				Player.m_HookState = m_aClients[i].m_Predicted.m_HookState;
+				Player.m_HookPos = m_aClients[i].m_Predicted.m_HookPos;
 				str_copy(Player.m_aName, m_aClients[i].m_aName);
 				vPlayers.push_back(Player);
 			}

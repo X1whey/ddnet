@@ -14,8 +14,38 @@
 
 extern "C" void IosAiBotTargetName(char *pBuf, int Size);
 
-// Finds the nearest freeze tile center around Pos (within MaxDist).
-inline bool AiBotFindFreeze(const CCollision *pCol, vec2 Pos, vec2 *pOut, float MaxDist = 220.0f)
+// True when Name is in the target list: nicks separated by ',', ';' or space.
+// "all" / "все" / "любой" / "any" means every player.
+inline bool AiBotNameInList(const char *pList, const char *pName)
+{
+	if(pList[0] == 0 || pName[0] == 0)
+		return false;
+	if(!str_comp_nocase(pList, "all") || !str_comp_nocase(pList, "все") || !str_comp_nocase(pList, "любой") || !str_comp_nocase(pList, "any"))
+		return true;
+	const int Len = str_length(pList);
+	char aTok[24];
+	int Pos = 0;
+	while(Pos < Len)
+	{
+		while(Pos < Len && (pList[Pos] == ',' || pList[Pos] == ';' || pList[Pos] == ' '))
+			Pos++;
+		const int Start = Pos;
+		while(Pos < Len && pList[Pos] != ',' && pList[Pos] != ';' && pList[Pos] != ' ')
+			Pos++;
+		const int TokLen = Pos - Start;
+		if(TokLen <= 0 || TokLen >= (int)sizeof(aTok))
+			continue;
+		for(int i = 0; i < TokLen; i++)
+			aTok[i] = pList[Start + i];
+		aTok[TokLen] = 0;
+		if(str_comp_nocase(aTok, pName) == 0)
+			return true;
+	}
+	return false;
+}
+
+// Finds the nearest freeze or spike tile center around Pos (within MaxDist).
+inline bool AiBotFindGoal(const CCollision *pCol, vec2 Pos, vec2 *pOut, float MaxDist = 340.0f)
 {
 	bool Found = false;
 	float Best = MaxDist * MaxDist;
@@ -42,39 +72,72 @@ inline bool AiBotFindFreeze(const CCollision *pCol, vec2 Pos, vec2 *pOut, float 
 	return Found;
 }
 
-// Simple PvP bot: steers toward the chosen enemy (by nick or the nearest one),
-// hooks the enemy, hammers at close range, fires the weapon and tries to drag a
-// hooked enemy into freeze. Works on top of the input; the freeze avoider still
-// runs after it.
+// True when nothing solid blocks the segment (freeze tiles do not block a hook).
+inline bool AiBotLineClear(const CCollision *pCol, vec2 A, vec2 B)
+{
+	vec2 Hit;
+	return pCol->IntersectLine(A, B, &Hit, nullptr) == 0;
+}
+
+// True when the bot can step in Dir without its hitbox touching freeze or spikes.
+inline bool AiBotSafeStep(const CCollision *pCol, vec2 Pos, int Dir)
+{
+	if(Dir == 0)
+		return true;
+	return !AiTouchesFreeze(pCol, Pos + vec2((float)Dir * 12.0f, 0.0f));
+}
+
+// Block bot: hooks the enemy, drags them into freeze/spikes and finishes with
+// the hammer. It only fights the nicks from the target list and anyone who
+// hooks the bot. It never fires a gun.
 inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, bool bDummy)
 {
 	static unsigned s_Tick = 0;
 	s_Tick++;
+	(void)bDummy;
 
-	const int PrevDir = pInput->m_Direction;
-	const int PrevJump = pInput->m_Jump;
-	const int PrevHook = pInput->m_Hook;
-	(void)PrevDir;
+	char aList[64];
+	aList[0] = 0;
+	IosAiBotTargetName(aList, sizeof(aList));
 
-	char aName[32];
-	aName[0] = 0;
-	IosAiBotTargetName(aName, sizeof(aName));
-	const bool bByName = aName[0] != 0;
-
-	// Pick target: the chosen nick, otherwise the nearest enemy.
-	const CAiPlayer *pTarget = nullptr;
-	float BestDist = 1e9f;
+	// Remember who hooked the bot and fight back for a few seconds.
+	static char s_aAttacker[24] = "";
+	static unsigned s_AttackerTick = 0;
 	for(const CAiPlayer &P : AiPlayerList())
 	{
-		if(P.m_Frozen)
-			continue;
-		if(bByName && str_comp_nocase(P.m_aName, aName) != 0)
-			continue;
-		const float Dist = distance(P.m_Pos, Core.m_Pos);
-		if(Dist < BestDist)
+		if(P.m_HookedMe && !P.m_Frozen && P.m_aName[0] != 0)
 		{
-			BestDist = Dist;
+			str_copy(s_aAttacker, P.m_aName);
+			s_AttackerTick = s_Tick;
+		}
+	}
+	const bool bFightBack = s_aAttacker[0] != 0 && (s_Tick - s_AttackerTick) < 250;
+
+	// Pick the target: the attacker first, then the nearest nick from the list.
+	const CAiPlayer *pTarget = nullptr;
+	if(bFightBack)
+	{
+		for(const CAiPlayer &P : AiPlayerList())
+		{
+			if(P.m_Frozen || str_comp_nocase(P.m_aName, s_aAttacker) != 0)
+				continue;
 			pTarget = &P;
+			break;
+		}
+	}
+	if(pTarget == nullptr)
+	{
+		float BestDist = 1e9f;
+		for(const CAiPlayer &P : AiPlayerList())
+		{
+			if(P.m_Frozen || !AiBotNameInList(aList, P.m_aName))
+				continue;
+			const float Dist = distance(P.m_Pos, Core.m_Pos);
+			if(Dist < BestDist)
+			{
+				BestDist = Dist;
+				pTarget = &P;
+			}
 		}
 	}
 	if(pTarget == nullptr)
@@ -89,72 +152,87 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	if(Delta.x == 0.0f && Delta.y == 0.0f)
 		Delta = vec2(1.0f, 0.0f);
 	const float Dist = length(Delta);
-	const vec2 Aim = Delta / Dist;
 
-	const bool bHookedPlayer = Core.HookedPlayer() >= 0;
-		int Dir = pInput->m_Direction;
-	int Jump = pInput->m_Jump;
-
-	// Direction control.
-	if(bHookedPlayer)
+	// Nearest freeze/spike tile to the enemy: where the enemy must be thrown.
+	vec2 Goal;
+	const bool bGoal = AiBotFindGoal(pCol, TargetPos, &Goal, 340.0f);
+	vec2 GoalDir(1.0f, 0.0f);
+	if(bGoal)
 	{
-		// We hold the enemy: drag them toward the nearest freeze tile,
-		// otherwise pull them toward us.
-		vec2 Freeze;
-		if(AiBotFindFreeze(pCol, TargetPos, &Freeze, 220.0f))
-		{
-			if(Freeze.x > Core.m_Pos.x + 10.0f)
-				Dir = 1;
-			else if(Freeze.x < Core.m_Pos.x - 10.0f)
-				Dir = -1;
-			else
-				Dir = 0;
-		}
+		vec2 GD = Goal - TargetPos;
+		const float GL = length(GD);
+		if(GL > 0.01f)
+			GoalDir = GD / GL;
+	}
+
+	int Dir = 0;
+	int Jump = 0;
+	int Hook = 0;
+	int Fire = 0;
+	const int Wanted = WEAPON_HAMMER + 1;
+	vec2 Aim = Delta / Dist; // default aim at the enemy
+
+	const int HookState = Core.m_HookState;
+	const bool bHolding = Core.HookedPlayer() >= 0 || HookState == HOOK_GRABBED;
+
+	if(bHolding)
+	{
+		// Drag the grabbed enemy into the goal: stand on the far side of the goal
+		// so the rope pulls the enemy through the freeze tile.
+		vec2 Want;
+		if(bGoal)
+			Want = Goal + GoalDir * 34.0f;
 		else
-		{
-			Dir = Delta.x > 8.0f ? 1 : (Delta.x < -8.0f ? -1 : 0);
-		}
+			Want = Core.m_Pos + (Core.m_Pos - TargetPos); // pull away from the enemy
+		if(Want.x > Core.m_Pos.x + 8.0f)
+			Dir = 1;
+		else if(Want.x < Core.m_Pos.x - 8.0f)
+			Dir = -1;
+		Hook = 1;
 	}
 	else
 	{
-		if(Dist > 34.0f)
-			Dir = Delta.x > 6.0f ? 1 : (Delta.x < -6.0f ? -1 : 0);
-		else
-			Dir = 0;
-		// Jump if the enemy is higher.
-		if(Delta.y < -36.0f && Core.m_Vel.y >= -0.5f)
+		// Walk to the far side of the goal (or just toward the enemy without a goal).
+		vec2 Want = TargetPos;
+		if(bGoal)
+			Want = Goal + GoalDir * 40.0f;
+		const vec2 WD = Want - Core.m_Pos;
+		const float WDist = length(WD);
+		if(WDist > 10.0f)
+			Dir = WD.x > 4.0f ? 1 : (WD.x < -4.0f ? -1 : 0);
+		if(WD.y < -30.0f && Core.m_Vel.y >= -0.5f)
 			Jump = 1;
+
+		if(HookState == HOOK_FLYING)
+			Hook = 1;
+		else if(HookState == HOOK_IDLE)
+		{
+			// Throw only when the hook reaches the enemy, nothing solid is in the way
+			// and the bot already stands on the goal side.
+			if(Dist > 50.0f && Dist < 360.0f && WDist < 90.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+				Hook = 1;
+		}
+		else
+			Hook = 0; // retracting
 	}
 
-	// Hook the enemy when in range.
-	int Hook = pInput->m_Hook;
-	if(Core.m_HookState == HOOK_IDLE && Dist > 40.0f && Dist < 360.0f)
+	// Hammer: only when the enemy is in reach and the hit pushes them toward the goal.
+	const bool bHammerPushOk = !bGoal || dot(TargetPos - Core.m_Pos, GoalDir) > 0.0f;
+	if(!bHolding && Dist < 78.0f && bHammerPushOk)
 	{
-		Hook = 1;
-	}
-	else if(Core.m_HookState == HOOK_FLYING || Core.m_HookState == HOOK_GRABBED)
-	{
-		Hook = 1;
-	}
-	else if(Core.m_HookState == HOOK_RETRACTED || Core.m_HookState == HOOK_RETRACT_START || Core.m_HookState == HOOK_RETRACT_END)
-	{
-		Hook = 0;
+		Aim = Delta / Dist;
+		if(Core.m_ActiveWeapon == WEAPON_HAMMER && (s_Tick % 8) < 4)
+			Fire = 1;
 	}
 
-	// Weapons: hammer at close range, shoot at medium range.
-	int Fire = 0;
-	int Wanted = pInput->m_WantedWeapon;
-	if(Dist < 88.0f)
-	{
-		Wanted = WEAPON_HAMMER + 1;
-		if(Core.m_ActiveWeapon == WEAPON_HAMMER && (s_Tick % 6) < 4)
-			Fire = 1;
-	}
-	else if(Core.m_ActiveWeapon != WEAPON_HAMMER)
-	{
-		if((s_Tick % 8) < 3)
-			Fire = 1;
-	}
+	// Never shoot: only the hammer and the hook are used. Hold fire while the
+	// hammer is still being selected.
+	if(Core.m_ActiveWeapon != WEAPON_HAMMER)
+		Fire = 0;
+
+	// Never step into freeze or spikes.
+	if(!AiBotSafeStep(pCol, Core.m_Pos, Dir))
+		Dir = 0;
 
 	pInput->m_Direction = Dir;
 	pInput->m_Jump = Jump;
@@ -163,9 +241,6 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	pInput->m_WantedWeapon = Wanted;
 	pInput->m_TargetX = (int)(Aim.x * 100.0f);
 	pInput->m_TargetY = (int)(Aim.y * 100.0f);
-	(void)PrevJump;
-	(void)PrevHook;
-	(void)bDummy;
 	return true;
 }
 

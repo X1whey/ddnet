@@ -89,6 +89,9 @@ struct CAiPlayer
 	vec2 m_Pos;
 	vec2 m_Vel;
 	bool m_Frozen;
+	bool m_HookedMe; // this player's hook holds the local tee
+	int m_HookState;
+	vec2 m_HookPos;
 	char m_aName[24];
 };
 
