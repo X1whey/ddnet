@@ -129,7 +129,7 @@ static NSString *AiBaseUrl(NSString *pBase)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES, @"ai.bot": @NO, @"ai.bot.main": @NO, @"ai.bot.target": @"", kDefLang: @0}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES, @"ai.bot": @NO, @"ai.bot.main": @NO, @"ai.bot.gun": @NO, @"ai.bot.target": @"", kDefLang: @0}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -552,6 +552,48 @@ static NSString *AiBaseUrl(NSString *pBase)
 		pCmd = @"disconnect";
 		pReply = @"отключаюсь от сервера";
 	}
+	else if([pLow isEqualToString:@"бот"] || [pLow isEqualToString:@"бот статус"] || [pLow isEqualToString:@"цели"] || [pLow isEqualToString:@"цель"] || [pLow isEqualToString:@"bot"] || [pLow isEqualToString:@"bot status"] || [pLow isEqualToString:@"targets"])
+	{
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		NSString *pList = [pDef stringForKey:@"ai.bot.target"] ?: @"";
+		NSString *pShow = pList.length > 0 ? pList : @"не заданы";
+		NSString *pMsg = [NSString stringWithFormat:@"ИИ: бот основной — %@, бот дама — %@, цели: %@, добивать оружием — %@", [pDef boolForKey:@"ai.bot.main"] ? @"вкл" : @"выкл", [pDef boolForKey:@"ai.bot"] ? @"вкл" : @"выкл", pShow, [pDef boolForKey:@"ai.bot.gun"] ? @"вкл" : @"выкл"];
+		[self appendChatLine:pMsg];
+		return YES;
+	}
+	else if([pLow isEqualToString:@"бот выкл"] || [pLow isEqualToString:@"выключи бота"] || [pLow isEqualToString:@"bot off"] || [pLow isEqualToString:@"отключи бота"])
+	{
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		[pDef setBool:NO forKey:@"ai.bot"];
+		[pDef setBool:NO forKey:@"ai.bot.main"];
+		[self appendChatLine:@"ИИ: бот выключен"];
+		return YES;
+	}
+	else if([pLow isEqualToString:@"бот вкл"] || [pLow isEqualToString:@"включи бота"] || [pLow isEqualToString:@"bot on"])
+	{
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		[pDef setBool:YES forKey:@"ai.bot.main"];
+		NSString *pList = [pDef stringForKey:@"ai.bot.target"] ?: @"";
+		[self appendChatLine:pList.length > 0 ? [NSString stringWithFormat:@"ИИ: бот включён (основной), цели: %@", pList] : @"ИИ: бот включён (основной), но цели не заданы: напиши «цель ник» или «цель все»"];
+		return YES;
+	}
+	else if([pLow isEqualToString:@"бот дама вкл"] || [pLow isEqualToString:@"бот дама выкл"] || [pLow isEqualToString:@"бот основной вкл"] || [pLow isEqualToString:@"бот основной выкл"] || [pLow isEqualToString:@"bot dummy on"] || [pLow isEqualToString:@"bot dummy off"] || [pLow isEqualToString:@"bot main on"] || [pLow isEqualToString:@"bot main off"])
+	{
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		BOOL bMain = [pLow containsString:@"основной"] || [pLow containsString:@"main"];
+		BOOL bOn = [pLow hasSuffix:@" вкл"] || [pLow hasSuffix:@" on"];
+		[pDef setBool:bOn forKey:bMain ? @"ai.bot.main" : @"ai.bot"];
+		[self appendChatLine:[NSString stringWithFormat:@"ИИ: бот %@ — %@", bMain ? @"основной" : @"дама", bOn ? @"вкл" : @"выкл"]];
+		return YES;
+	}
+	else if([pLow isEqualToString:@"оружие вкл"] || [pLow isEqualToString:@"оружие выкл"] || [pLow isEqualToString:@"gun on"] || [pLow isEqualToString:@"gun off"])
+	{
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		BOOL bOn = [pLow hasSuffix:@"вкл"] || [pLow hasSuffix:@"on"];
+		[pDef setBool:bOn forKey:@"ai.bot.gun"];
+		[self appendChatLine:[NSString stringWithFormat:@"ИИ: добивать оружием (дробовик, граната, лазер) — %@", bOn ? @"вкл" : @"выкл"]];
+		return YES;
+	}
 	else if([pLow hasPrefix:@"цель "] || [pLow hasPrefix:@"target "] || [pLow hasPrefix:@"бот "] || [pLow hasPrefix:@"bot "])
 	{
 		NSUInteger Skip = 5;
@@ -562,13 +604,20 @@ static NSString *AiBaseUrl(NSString *pBase)
 		NSString *pRest = [[pText substringFromIndex:Skip] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 		if([pRest.lowercaseString isEqualToString:@"все"] || [pRest.lowercaseString isEqualToString:@"all"] || [pRest.lowercaseString isEqualToString:@"любой"] || [pRest.lowercaseString isEqualToString:@"any"])
 			pRest = @"";
-		IosAiSetBotTarget(pRest.UTF8String);
-		[[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"ai.bot"];
-		[self appendChatLine:pRest.length > 0 ? [NSString stringWithFormat:@"ИИ: цель бота — %@, бот включён", pRest] : @"ИИ: бот без цели, бьёт ближайшего, включён"];
+		IosAiSetBotTarget(pRest.length > 0 ? pRest.UTF8String : "all");
+		NSUserDefaults *pDef = [NSUserDefaults standardUserDefaults];
+		BOOL bMain = [pDef boolForKey:@"ai.bot.main"];
+		BOOL bDummy = [pDef boolForKey:@"ai.bot"];
+		if(!bMain && !bDummy)
+		{
+			bMain = YES;
+			[pDef setBool:YES forKey:@"ai.bot.main"];
+		}
+		NSString *pList = [pDef stringForKey:@"ai.bot.target"] ?: @"";
+		[self appendChatLine:[NSString stringWithFormat:@"ИИ: цели бота — %@. бот основной — %@, бот дама — %@. ещё: «бот вкл/выкл», «бот основной вкл/выкл», «бот дама вкл/выкл», «оружие вкл/выкл», «бот статус»", pList, bMain ? @"вкл" : @"выкл", bDummy ? @"вкл" : @"выкл"]];
 		if([[NSUserDefaults standardUserDefaults] boolForKey:kDefVoice])
 		{
-			NSString *pSpeak = pRest.length > 0 ? [NSString stringWithFormat:@"Цель бота: %@", pRest] : @"Бот бьёт ближайшего врага";
-			AVSpeechUtterance *pU = [AVSpeechUtterance speechUtteranceWithString:pSpeak];
+			AVSpeechUtterance *pU = [AVSpeechUtterance speechUtteranceWithString:[NSString stringWithFormat:@"Цель бота: %@", pList]];
 			pU.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"ru-RU"];
 			pU.rate = 0.5;
 			[self.speaker speakUtterance:pU];
@@ -1512,6 +1561,7 @@ extern "C" void IosAiSetFlag(int Flag, int Value)
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
 	else if(Flag == 7) pKey = @"ai.bot";
 	else if(Flag == 8) pKey = @"ai.bot.main";
+	else if(Flag == 9) pKey = @"ai.bot.gun";
 	if(pKey != nil)
 		[pDefaults setBool:Value != 0 forKey:pKey];
 }
@@ -1529,6 +1579,7 @@ extern "C" int IosAiGetFlag(int Flag)
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
 	else if(Flag == 7) pKey = @"ai.bot";
 	else if(Flag == 8) pKey = @"ai.bot.main";
+	else if(Flag == 9) pKey = @"ai.bot.gun";
 	if(pKey == nil)
 		return 0;
 	return [pDefaults boolForKey:pKey] ? 1 : 0;

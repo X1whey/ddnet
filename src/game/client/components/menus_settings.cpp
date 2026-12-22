@@ -455,6 +455,12 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 			IosAiSetFlag(7 + i, IosAiGetFlag(7 + i) ? 0 : 1);
 		MainView.HSplitTop(4.0f, nullptr, &MainView);
 	}
+	// Bot: finish with shotgun, grenade or laser when they push the enemy into freeze.
+	static const char *s_apFlagsGun[2] = {"Bot: push with guns (shotgun/grenade/laser)", "Бот: добивать оружием (дробовик/граната/лазер)"};
+	MainView.HSplitTop(26.0f, &Button, &MainView);
+	if(DoButton_CheckBox(&s_aAIButtons[15], s_apFlagsGun[L], IosAiGetFlag(9), &Button))
+		IosAiSetFlag(9, IosAiGetFlag(9) ? 0 : 1);
+	MainView.HSplitTop(4.0f, nullptr, &MainView);
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
 	MainView.HSplitTop(24.0f, &Button, &MainView);
 	static const char *s_apReactionLabel[2] = {"Reaction", "Реакция"};

@@ -194,8 +194,9 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	int Jump = 0;
 	int Hook = 0;
 	int Fire = 0;
-	const int Wanted = WEAPON_HAMMER + 1;
+	int Wanted = WEAPON_HAMMER + 1;
 	vec2 Aim = Delta / Dist; // default aim at the enemy
+	const bool bGun = IosAiGetFlag(9) != 0;
 
 	const int HookState = Core.m_HookState;
 	const bool bHolding = Core.HookedPlayer() >= 0 || HookState == HOOK_GRABBED;
@@ -271,10 +272,31 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 			Fire = 1;
 	}
 
-	// Never shoot: only the hammer and the hook are used. Hold fire while the
-	// hammer is still being selected.
-	if(Core.m_ActiveWeapon != WEAPON_HAMMER)
+	// Optional gun finish (flag 9, off by default): when the bot holds the shotgun,
+	// grenade or laser and the enemy is between the bot and the goal, shoot to
+	// knock them into the freeze.
+	const bool bGunWeapon = Core.m_ActiveWeapon == WEAPON_SHOTGUN || Core.m_ActiveWeapon == WEAPON_GRENADE || Core.m_ActiveWeapon == WEAPON_LASER;
+	if(bGun && bGunWeapon && !bHolding && bGoal && bHammerPushOk && Dist > 70.0f && Dist < 320.0f && AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+	{
+		Aim = Delta / Dist;
+		Wanted = Core.m_ActiveWeapon + 1;
+		if(Core.m_ActiveWeapon == WEAPON_GRENADE || Core.m_ActiveWeapon == WEAPON_LASER)
+		{
+			if((s_Tick % 12) < 3)
+				Fire = 1;
+		}
+		else if((s_Tick % 8) < 3)
+			Fire = 1;
+		if(Dist < 90.0f)
+			Fire = 0;
+	}
+
+	// With the gun finish off the bot never shoots anything but the hammer. With
+	// it on, the guns fire only at the chosen target toward the goal.
+	if(Core.m_ActiveWeapon != WEAPON_HAMMER && !(bGun && bGunWeapon))
 		Fire = 0;
+	if(bGun && bGunWeapon && Dist >= 78.0f && !bHolding)
+		Wanted = Core.m_ActiveWeapon + 1;
 
 	// Never step into freeze or spikes.
 	if(!AiBotSafeStep(pCol, Core.m_Pos, Dir))
