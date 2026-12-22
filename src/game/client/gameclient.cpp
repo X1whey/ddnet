@@ -568,7 +568,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				if(AiNearFreeze(pCol, Core.m_Pos))
 				{
 					static bool s_JumpToggle = false;
-					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle);
+					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState != 0);
 				}
 			}
 		}

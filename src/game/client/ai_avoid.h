@@ -1,6 +1,7 @@
 #ifndef GAME_CLIENT_AI_AVOID_H
 #define GAME_CLIENT_AI_AVOID_H
 
+#include <cmath>
 #include <base/vmath.h>
 #include <generated/protocol.h>
 #include <game/collision.h>
@@ -116,11 +117,39 @@ inline bool AiAtFreezeEdge(const CCollision *pCol, vec2 Pos)
 	return false;
 }
 
+// Direction (in x) away from the nearest freeze tile, so the escape moves out
+// of the zone instead of just anywhere.
+inline int AiFreezeAwayDir(const CCollision *pCol, vec2 Pos)
+{
+	int Sum = 0;
+	for(int dy = -2; dy <= 2; dy++)
+	{
+		for(int dx = -2; dx <= 2; dx++)
+		{
+			const vec2 Tile = vec2((floorf(Pos.x / 32.0f) + dx) * 32.0f + 16.0f, (floorf(Pos.y / 32.0f) + dy) * 32.0f + 16.0f);
+			if(!AiIsFreezeAt(pCol, Tile))
+				continue;
+			const float Dx = Pos.x - Tile.x;
+			if(Dx > 4.0f)
+				Sum++;
+			else if(Dx < -4.0f)
+				Sum--;
+			if(fabsf(Pos.y - Tile.y) < 32.0f)
+			{
+				Sum += Dx > 0.0f ? 2 : (Dx < 0.0f ? -2 : 0);
+			}
+		}
+	}
+	return Sum > 0 ? 1 : (Sum < 0 ? -1 : 0);
+}
+
 // Runs the next tick with the user's input. Returns true only when that tick
 // touches freeze: the whole reaction is decided on the very tick before the
 // tee would enter the freeze zone, never earlier.
-inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle)
+inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetObj_PlayerInput *pInput, bool *pJumpToggle, bool bHooked)
 {
+	if(bHooked)
+		return false;
 	const int UserDir = pInput->m_Direction;
 	const bool UserJump = (pInput->m_Jump & 1) != 0;
 
@@ -139,6 +168,7 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 	int BestCost = 1000000;
 	int BestDir = UserDir;
 	bool BestJump = UserJump;
+	const int AwayDir = AiFreezeAwayDir(pCol, Pos);
 	const int aDirs[3] = {0, -1, 1};
 	for(int Di = 0; Di < 3; Di++)
 	{
@@ -169,6 +199,8 @@ inline bool AiAvoidFreezeInput(const CCollision *pCol, vec2 Pos, vec2 Vel, CNetO
 				}
 			}
 			int Cost = FreezeTicks * 10000 + (FirstHit ? (10 - FirstHit) * 500 : 0);
+			if(Dir != AwayDir && Dir != 0)
+				Cost += 15;
 			if(Dir != UserDir)
 				Cost += Dir == 0 ? 30 : 60;
 			if(Jump != UserJump)

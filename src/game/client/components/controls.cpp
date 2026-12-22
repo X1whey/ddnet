@@ -369,7 +369,7 @@ int CControls::SnapInput(int *pData)
 				if(AiNearFreeze(pCol, Core.m_Pos))
 				{
 					static bool s_MainJumpToggle = false;
-					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle);
+					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle, Core.m_HookState != 0);
 				}
 			}
 		}
