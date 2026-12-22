@@ -44,6 +44,7 @@ static NSString *const kDefFreeOnly = @"ai.freeonly";
 static NSString *const kDefAvoidFreeze = @"ai.avoidfreeze";
 static NSString *const kDefMainAvoidFreeze = @"ai.avoidfreeze.main";
 static NSString *const kDefFastCommands = @"ai.fastcommands";
+static NSString *const kDefLang = @"ai.lang";
 
 static NSArray *AiProviders(void)
 {
@@ -128,7 +129,7 @@ static NSString *AiBaseUrl(NSString *pBase)
 		return nil;
 	self.backgroundColor = [UIColor clearColor];
 	self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES}];
+	[[NSUserDefaults standardUserDefaults] registerDefaults:@{kDefFreeOnly: @YES, kDefAvoidFreeze: @NO, kDefMainAvoidFreeze: @NO, kDefFastCommands: @YES, @"ai.avoid.hook": @YES, @"ai.avoid.lasers": @YES, kDefLang: @0}];
 	self.messages = [NSMutableArray array];
 	self.modelsCache = [NSMutableDictionary dictionary];
 	self.modelIds = @[];
@@ -1467,8 +1468,6 @@ extern "C" void IosAiSetFlag(int Flag, int Value)
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
-	else if(Flag == 4) pKey = @"ai.avoid.hook";
-	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey != nil)
 		[pDefaults setBool:Value != 0 forKey:pKey];
 }
@@ -1484,8 +1483,6 @@ extern "C" int IosAiGetFlag(int Flag)
 	else if(Flag == 4) pKey = @"ai.avoid.hook";
 	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	else if(Flag == 6) pKey = @"ai.avoid.projectiles";
-	else if(Flag == 4) pKey = @"ai.avoid.hook";
-	else if(Flag == 5) pKey = @"ai.avoid.lasers";
 	if(pKey == nil)
 		return 0;
 	return [pDefaults boolForKey:pKey] ? 1 : 0;
@@ -1501,6 +1498,23 @@ extern "C" int IosAiGetInt(int Index)
 			Value = 14;
 		return (int)Value;
 	}
+	if(Index == 1)
+	{
+		// Resolved language: 1 = Russian, 2 = English. 0 = auto by device language.
+		NSInteger Value = [pDefaults integerForKey:kDefLang];
+		if(Value == 1 || Value == 2)
+			return (int)Value;
+		NSString *pLang = [[NSLocale preferredLanguages] firstObject];
+		return [pLang hasPrefix:@"ru"] ? 1 : 2;
+	}
+	if(Index == 2)
+	{
+		// Raw language choice: 0 = auto, 1 = Russian, 2 = English.
+		NSInteger Value = [pDefaults integerForKey:kDefLang];
+		if(Value < 0 || Value > 2)
+			Value = 0;
+		return (int)Value;
+	}
 	return 0;
 }
 
@@ -1509,4 +1523,10 @@ extern "C" void IosAiSetInt(int Index, int Value)
 	NSUserDefaults *pDefaults = [NSUserDefaults standardUserDefaults];
 	if(Index == 0)
 		[pDefaults setInteger:Value forKey:@"ai.avoid.horizon"];
+	else if(Index == 1)
+	{
+		if(Value < 0 || Value > 2)
+			Value = 0;
+		[pDefaults setInteger:Value forKey:kDefLang];
+	}
 }

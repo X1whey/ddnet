@@ -31,7 +31,12 @@ void IosAiOpenPanel(void);
 void IosAiSetFlag(int Flag, int Value);
 int IosAiGetFlag(int Flag);
 
-/** Integer AI settings: 0 = avoid horizon in ticks. */
+/**
+ * Integer AI settings:
+ * 0 = avoid horizon in ticks.
+ * 1 = language: input 0 = auto (device language), 1 = Russian, 2 = English; writes store the choice.
+ * 2 = language choice as stored: 0 = auto, 1 = Russian, 2 = English.
+ */
 int IosAiGetInt(int Index);
 void IosAiSetInt(int Index, int Value);
 
