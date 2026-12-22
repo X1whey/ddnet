@@ -549,10 +549,20 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 		std::vector<CAiLaser> vLasers;
 		std::vector<int> vIds;
 		std::vector<vec2> vFrom;
+		std::vector<CAiProjectile> vProjectiles;
 		const int NumItems = Client()->SnapNumItems(IClient::SNAP_CURRENT);
 		for(int Index = 0; Index < NumItems; Index++)
 		{
 			const IClient::CSnapItem Item = Client()->SnapGetItem(IClient::SNAP_CURRENT, Index);
+			if(Item.m_Type == NETOBJTYPE_PROJECTILE)
+			{
+				const CNetObj_Projectile *pProj = (const CNetObj_Projectile *)Item.m_pData;
+				CAiProjectile Proj;
+				Proj.m_Pos = vec2(pProj->m_X, pProj->m_Y);
+				Proj.m_Vel = vec2(pProj->m_VelX, pProj->m_VelY) / 100.0f;
+				vProjectiles.push_back(Proj);
+				continue;
+			}
 			if(Item.m_Type != NETOBJTYPE_LASER && Item.m_Type != NETOBJTYPE_DDNETLASER)
 				continue;
 			const CLaserData Data = ExtractLaserInfo(Item.m_Type, Item.m_pData, nullptr, nullptr);
@@ -575,6 +585,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			vFrom.push_back(Data.m_From);
 		}
 		AiLaserList().swap(vLasers);
+		AiProjectileList().swap(vProjectiles);
 		s_aPrevIds.swap(vIds);
 		s_aPrevFrom.swap(vFrom);
 	}
@@ -604,7 +615,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 			{
 				const CCharacterCore &Core = m_aClients[DummyId].m_Predicted;
 				const CCollision *pCol = Collision();
-				if(AiNearFreeze(pCol, Core.m_Pos) || AiNearLaser(Core.m_Pos, 150.0f))
+				if(AiNearFreeze(pCol, Core.m_Pos) || AiNearLaser(Core.m_Pos, 150.0f) || AiNearProjectile(Core.m_Pos, 160.0f))
 				{
 					static bool s_JumpToggle = false;
 					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState != 0);

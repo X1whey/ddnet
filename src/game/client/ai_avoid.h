@@ -88,6 +88,43 @@ inline float AiPointSegmentDist(vec2 P, vec2 A, vec2 B)
 	return distance(P, A + AB * T);
 }
 
+struct CAiProjectile
+{
+	vec2 m_Pos;
+	vec2 m_Vel;
+};
+
+inline std::vector<CAiProjectile> &AiProjectileList()
+{
+	static std::vector<CAiProjectile> s_aProjectiles;
+	return s_aProjectiles;
+}
+
+inline float AiProjectileCost(vec2 Pos, int Tick)
+{
+	float Cost = 0.0f;
+	for(const CAiProjectile &P : AiProjectileList())
+	{
+		const vec2 At = P.m_Pos + P.m_Vel * (float)Tick;
+		const float Dist = distance(Pos, At);
+		if(Dist < 26.0f)
+			Cost += 120.0f;
+		else if(Dist < 44.0f)
+			Cost += (44.0f - Dist) * 2.0f;
+	}
+	return Cost;
+}
+
+inline bool AiNearProjectile(vec2 Pos, float Radius)
+{
+	for(const CAiProjectile &P : AiProjectileList())
+	{
+		if(distance(Pos, P.m_Pos) < Radius)
+			return true;
+	}
+	return false;
+}
+
 inline bool AiNearLaser(vec2 Pos, float Radius = 20.0f, int Tick = 0)
 {
 	for(const CAiLaser &L : AiLaserList())
@@ -234,6 +271,7 @@ inline float AiDangerCost(const CCollision *pCol, vec2 Pos, int Tick = 0)
 		if(Dist < 48.0f)
 			Cost += (48.0f - Dist) * 0.8f;
 	}
+	Cost += AiProjectileCost(Pos, Tick);
 	return Cost;
 }
 
