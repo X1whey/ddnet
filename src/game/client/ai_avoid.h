@@ -53,9 +53,9 @@ inline bool AiTouchesFreeze(const CCollision *pCol, vec2 Pos)
 // when it cannot matter.
 inline bool AiNearFreeze(const CCollision *pCol, vec2 Pos)
 {
-	for(int dy = -5; dy <= 5; dy++)
+	for(int dy = -3; dy <= 3; dy++)
 	{
-		for(int dx = -7; dx <= 7; dx++)
+		for(int dx = -3; dx <= 3; dx++)
 		{
 			if(AiIsFreezeAt(pCol, Pos + vec2(dx * 16.0f, dy * 16.0f)))
 				return true;
