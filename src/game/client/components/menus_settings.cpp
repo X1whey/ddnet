@@ -415,10 +415,10 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	CUIRect Button;
 	const bool Russian = IosAiGetInt(1) == 1;
 	const int L = Russian ? 1 : 0;
-	static CButtonContainer s_aAIButtons[20];
+	static CButtonContainer s_aAIButtons[8];
 
 	MainView.HSplitTop(30.0f, &Button, &MainView);
-	Ui()->DoLabel(&Button, Russian ? "ИИ-помощник" : "AI assistant", 22.0f, TEXTALIGN_ML);
+	Ui()->DoLabel(&Button, Russian ? "Бот" : "Bot", 22.0f, TEXTALIGN_ML);
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 
 	// Interface language: Auto, Russian, English.
@@ -429,80 +429,30 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	{
 		char aBuf[64];
 		str_format(aBuf, sizeof(aBuf), "%s: %s", s_apLangLabel[L], s_apLangChoice[LangChoice]);
-		if(DoButton_Menu(&s_aAIButtons[12], aBuf, 0, &Button))
+		if(DoButton_Menu(&s_aAIButtons[0], aBuf, 0, &Button))
 			IosAiSetInt(1, (LangChoice + 1) % 3);
 	}
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	// Avoid engine: planner, Kinetix, KRX Ultra.
-	{
-		static const char *s_apModeNames[2][3] = {
-			{"Avoid: Planner", "Avoid: Kinetix", "Avoid: KRX Ultra"},
-			{"Авоид: Планер", "Авоид: Kinetix", "Авоид: KRX Ultra"}};
-		const int CurrentMode = IosAiGetInt(3);
-		MainView.HSplitTop(22.0f, &Button, &MainView);
-		Ui()->DoLabel(&Button, Russian ? "Движок авоида" : "Avoid engine", 12.0f, TEXTALIGN_ML);
-		for(int i = 0; i < 3; i++)
-		{
-			MainView.HSplitTop(26.0f, &Button, &MainView);
-			char aBuf[64];
-			str_format(aBuf, sizeof(aBuf), "%s%s", s_apModeNames[L][i], CurrentMode == i ? "  [x]" : "");
-			if(DoButton_Menu(&s_aAIButtons[16 + i], aBuf, 0, &Button))
-				IosAiSetInt(3, i);
-		}
-		MainView.HSplitTop(6.0f, nullptr, &MainView);
-	}
+	MainView.HSplitTop(8.0f, nullptr, &MainView);
 
-	static const char *s_apFlags[2][7] = {
-		{"Avoid freeze (dummy)", "Avoid freeze (main)", "Use hook in avoid", "Avoid lasers and death", "Avoid projectiles", "Free models only", "Fast commands"},
-		{"Уклон от фриза (дама)", "Уклон от фриза (основной)", "Хук в уклонении", "Уклон от лазеров и смерти", "Уклон от снарядов", "Только бесплатные модели", "Быстрые команды"}};
-	for(int i = 0; i < 7; i++)
-	{
-		MainView.HSplitTop(26.0f, &Button, &MainView);
-		if(DoButton_CheckBox(&s_aAIButtons[i], s_apFlags[L][i], IosAiGetFlag(i), &Button))
-			IosAiSetFlag(i, IosAiGetFlag(i) ? 0 : 1);
-		MainView.HSplitTop(4.0f, nullptr, &MainView);
-	}
-	// Bot (dummy / main)
 	static const char *s_apFlagsBot[2][2] = {
 		{"Bot (dummy)", "Bot (main tee)"},
 		{"Бот (дама)", "Бот (основной)"}};
 	for(int i = 0; i < 2; i++)
 	{
 		MainView.HSplitTop(26.0f, &Button, &MainView);
-		if(DoButton_CheckBox(&s_aAIButtons[13 + i], s_apFlagsBot[L][i], IosAiGetFlag(7 + i), &Button))
+		if(DoButton_CheckBox(&s_aAIButtons[1 + i], s_apFlagsBot[L][i], IosAiGetFlag(7 + i), &Button))
 			IosAiSetFlag(7 + i, IosAiGetFlag(7 + i) ? 0 : 1);
 		MainView.HSplitTop(4.0f, nullptr, &MainView);
 	}
 	// Bot: finish with shotgun, grenade or laser when they push the enemy into freeze.
 	static const char *s_apFlagsGun[2] = {"Bot: push with guns (shotgun/grenade/laser)", "Бот: добивать оружием (дробовик/граната/лазер)"};
 	MainView.HSplitTop(26.0f, &Button, &MainView);
-	if(DoButton_CheckBox(&s_aAIButtons[15], s_apFlagsGun[L], IosAiGetFlag(9), &Button))
+	if(DoButton_CheckBox(&s_aAIButtons[3], s_apFlagsGun[L], IosAiGetFlag(9), &Button))
 		IosAiSetFlag(9, IosAiGetFlag(9) ? 0 : 1);
 	MainView.HSplitTop(4.0f, nullptr, &MainView);
 	MainView.HSplitTop(22.0f, &Button, &MainView);
-	Ui()->DoLabel(&Button, Russian ? "Цели бота: в ИИ-чате «цель ник» или «цель все»" : "Bot targets: in AI chat «цель ник» or «цель все»", 11.0f, TEXTALIGN_ML);
+	Ui()->DoLabel(&Button, Russian ? "Бот сам выбирает ближайшего врага" : "Bot picks the nearest enemy", 11.0f, TEXTALIGN_ML);
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	MainView.HSplitTop(24.0f, &Button, &MainView);
-	static const char *s_apReactionLabel[2] = {"Reaction", "Реакция"};
-	Ui()->DoLabel(&Button, s_apReactionLabel[L], 12.0f, TEXTALIGN_ML);
-	static const int s_aHorizon[3] = {10, 14, 18};
-	static const char *s_apNames[2][3] = {{"Low", "Normal", "High"}, {"Низкая", "Обычная", "Высокая"}};
-	const int CurrentHorizon = IosAiGetInt(0);
-	for(int i = 0; i < 3; i++)
-	{
-		MainView.HSplitTop(26.0f, &Button, &MainView);
-		char aBuf[64];
-		str_format(aBuf, sizeof(aBuf), "%s%s", s_apNames[L][i], CurrentHorizon == s_aHorizon[i] ? "  [x]" : "");
-		if(DoButton_Menu(&s_aAIButtons[9 + i], aBuf, 0, &Button))
-			IosAiSetInt(0, s_aHorizon[i]);
-	}
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	MainView.HSplitTop(28.0f, &Button, &MainView);
-	if(DoButton_Menu(&s_aAIButtons[8], Russian ? "Открыть ИИ-чат" : "Open AI chat", 0, &Button))
-		IosAiOpenPanel();
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
-	MainView.HSplitTop(24.0f, &Button, &MainView);
-	Ui()->DoLabel(&Button, Russian ? "Ключи и модели: откройте ИИ-чат, вкладка «Настройки»" : "Keys and models: open the AI chat, Settings tab", 12.0f, TEXTALIGN_ML);
 #else
 	Ui()->DoLabel(&MainView, "iOS only", 14.0f, TEXTALIGN_ML);
 #endif

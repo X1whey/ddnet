@@ -361,7 +361,7 @@ int CControls::SnapInput(int *pData)
 
 #if defined(CONF_PLATFORM_IOS)
 		static bool s_MainBotWasOn = false;
-		if(IosAiGetFlag(8) != 0 || IosAiMainAvoidFreeze() || s_MainBotWasOn)
+		if(IosAiGetFlag(8) != 0 || s_MainBotWasOn)
 		{
 			const int MainId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
 			if(MainId >= 0 && MainId < MAX_CLIENTS && GameClient()->m_aClients[MainId].m_Active && !GameClient()->m_aClients[MainId].m_DeepFrozen && !GameClient()->m_aClients[MainId].m_LiveFrozen)
@@ -379,11 +379,6 @@ int CControls::SnapInput(int *pData)
 					m_aInputData[g_Config.m_ClDummy].m_Fire = 0;
 				}
 				s_MainBotWasOn = bBotOn;
-				if(!bBotOn && IosAiMainAvoidFreeze())
-				{
-					static bool s_MainJumpToggle = false;
-					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_aInputData[g_Config.m_ClDummy], &s_MainJumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);
-				}
 			}
 		}
 #endif

@@ -460,11 +460,6 @@ void CGameClient::OnInit()
 
 void CGameClient::OnUpdate()
 {
-#if defined(CONF_PLATFORM_IOS)
-	IosAiProcessCommands([](const char *pCmd, void *pUser) {
-		static_cast<CGameClient *>(pUser)->Console()->ExecuteLine(pCmd, IConsole::CLIENT_ID_GAME);
-	}, this);
-#endif
 	HandleLanguageChanged();
 
 	CUIElementBase::Init(Ui()); // update static pointer because game and editor use separate UI
@@ -634,7 +629,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 
 #if defined(CONF_PLATFORM_IOS)
 		static bool s_DummyBotWasOn = false;
-		if(IosAiGetFlag(7) != 0 || IosAiDummyAvoidFreeze() || s_DummyBotWasOn)
+		if(IosAiGetFlag(7) != 0 || s_DummyBotWasOn)
 		{
 			const int DummyId = m_aLocalIds[!g_Config.m_ClDummy];
 			if(DummyId >= 0 && DummyId < MAX_CLIENTS && m_aClients[DummyId].m_Active && !m_aClients[DummyId].m_DeepFrozen && !m_aClients[DummyId].m_LiveFrozen)
@@ -652,11 +647,6 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 					m_DummyInput.m_Fire = 0;
 				}
 				s_DummyBotWasOn = bBotOn;
-				if(!bBotOn && IosAiDummyAvoidFreeze())
-				{
-					static bool s_JumpToggle = false;
-					AiAvoidFreezeInput(pCol, Core.m_Pos, Core.m_Vel, &m_DummyInput, &s_JumpToggle, Core.m_HookState, Core.m_HookPos, Core.m_HookDir);
-				}
 			}
 		}
 #endif
