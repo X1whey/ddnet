@@ -1,0 +1,28 @@
+name: Fix avoid hook
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download
+        run: |
+          set -e
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797903267.e690dd4575306506/wGAVkuJxXvPV/ai_avoid.h" -o src/game/client/ai_avoid.h
+          echo "8a65f62e3ac2c8e2757daa68d78edbe1c85adca4d939cbc200b8f5d4c0789ef9  src/game/client/ai_avoid.h" | sha256sum -c -
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add src/game/client/ai_avoid.h
+          git commit -m "fix(avoid): repair header after hook changes" --allow-empty
+          git rm -f .github/workflows/fix-avoid7.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
