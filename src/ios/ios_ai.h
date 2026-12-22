@@ -9,40 +9,25 @@
 extern "C" {
 #endif
 
-/** Attaches the floating AI assistant overlay to the given UIWindow. Safe to call repeatedly. */
+/** Attaches the iOS helpers to the given UIWindow. Safe to call repeatedly. */
 void IosAiAttach(void *pWindow);
 
-/** Executes all queued AI console commands by calling pExec for each of them. Call from the game thread. */
-void IosAiProcessCommands(void (*pExec)(const char *pCmd, void *pUser), void *pUser);
-
-/** Returns non-zero when the dummy auto freeze avoidance is enabled. */
-int IosAiDummyAvoidFreeze(void);
-
-/** Returns non-zero when the main tee auto freeze avoidance is enabled. */
-int IosAiMainAvoidFreeze(void);
-
-/** Returns non-zero when instant local commands without AI are enabled. */
-int IosAiFastCommands(void);
-
-/** Opens the AI overlay panel. */
-void IosAiOpenPanel(void);
-
-/** Reads or writes one of the AI feature switches (0 dummy avoid, 1 main avoid, 2 free models only, 3 fast commands). */
+/** Reads or writes one of the bot switches (7 dummy bot, 8 main bot, 9 bot guns). */
 void IosAiSetFlag(int Flag, int Value);
 int IosAiGetFlag(int Flag);
 
 /**
- * Integer AI settings:
- * 0 = avoid horizon in ticks.
- * 1 = language: input 0 = auto (device language), 1 = Russian, 2 = English; writes store the choice.
+ * Integer settings:
+ * 1 = resolved language: 1 = Russian, 2 = English.
  * 2 = language choice as stored: 0 = auto, 1 = Russian, 2 = English.
  */
 int IosAiGetInt(int Index);
+void IosAiSetInt(int Index, int Value);
+
 /** Copies the bot target nick (empty = nearest enemy) into pBuf. */
 void IosAiBotTargetName(char *pBuf, int Size);
 /** Sets the bot target nick (empty = nearest enemy). */
 void IosAiSetBotTarget(const char *pName);
-void IosAiSetInt(int Index, int Value);
 
 #ifdef __cplusplus
 }
