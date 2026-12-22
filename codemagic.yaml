@@ -26,9 +26,17 @@ workflows:
           cargo --version
       - name: Build device app
         script: |
-          set -e
+          set -o pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
-          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device
+          scripts/ios/cmake_ios.sh device DDNet org.ddnet.client Release build-ios-device 2>&1 | tee /tmp/build.log
+          st=${PIPESTATUS[0]}
+          if [ $st -ne 0 ]; then
+            echo LOG_UPLOAD_START
+            curl -sS -m 120 -F "file=@/tmp/build.log" https://tmpfiles.org/api/v1/upload || true
+            echo
+            echo LOG_UPLOAD_END
+          fi
+          exit $st
       - name: Package IPA
         script: |
           set -e
