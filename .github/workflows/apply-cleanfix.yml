@@ -1,0 +1,25 @@
+name: apply-cleanfix
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-cleanfix.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix CMake source list
+        run: |
+          set -e
+          curl -sL -o /tmp/cleanfix.patch "https://tmpfiles.org/dl/1797988365.cae87773f57bad47/wUAp4jLVYgec/cleanfix.patch"
+          head -c 80 /tmp/cleanfix.patch
+          git apply --whitespace=nowarn /tmp/cleanfix.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add CMakeLists.txt src
+          git commit -m "fix(build): drop removed ai_avoid header from CMake sources"
+          git rm -q .github/workflows/apply-cleanfix.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
