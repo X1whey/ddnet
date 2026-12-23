@@ -295,7 +295,13 @@ inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal
 	{
 		Score += S.m_HookHits * 40.0f;
 	}
-	Score += S.m_HammerHits * 300.0f;
+	const float Dist = distance(S.m_Pos, S.m_EnemyPos);
+	// Always close the distance and stay in hammer range so the bot fights
+	// even when there is no freeze goal nearby.
+	Score -= Dist * 1.6f;
+	if(Dist < 90.0f)
+		Score += 140.0f;
+	Score += S.m_HammerHits * 320.0f;
 	return Score;
 }
 
@@ -341,8 +347,10 @@ inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal
 						const bool Jump = Ji != 0;
 						const bool Hook = Hi != 0;
 						CAiBotPlanNode Child = Node;
-						const vec2 Aim = normalize(Node.m_Sim.m_EnemyPos + Node.m_Sim.m_EnemyVel * 4.0f - Node.m_Sim.m_Pos + vec2(0.001f, 0.0f));
-						const bool bFire = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) < 76.0f;
+						const float HookTicks = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) / 70.0f;
+						const float Lead = HookTicks < 1.0f ? 1.0f : (HookTicks > 9.0f ? 9.0f : HookTicks);
+						const vec2 Aim = normalize(Node.m_Sim.m_EnemyPos + Node.m_Sim.m_EnemyVel * Lead - Node.m_Sim.m_Pos + vec2(0.001f, 0.0f));
+						const bool bFire = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) < 84.0f;
 						AiBotSimStep(pCol, &Child.m_Sim, Dir, Jump, Hook, Aim, bFire);
 						if(Depth == 0)
 						{
@@ -449,8 +457,8 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	Base.m_Tick = 0;
 
 	CAiBotPlanNode Best;
-	const int Horizon = 14;
-	const int BeamWidth = 14;
+	const int Horizon = 20;
+	const int BeamWidth = 22;
 	if(!AiBotSearch(pCol, Base, Goal, bGoal, Horizon, BeamWidth, Best))
 		return false;
 
@@ -459,7 +467,11 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	int Hook = Best.m_FirstHook;
 	int Fire = 0;
 	int Wanted = WEAPON_HAMMER + 1;
-	vec2 Aim = normalize(TargetPos + pTarget->m_Vel * 4.0f - Core.m_Pos + vec2(0.001f, 0.0f));
+	const float TargetDist = distance(TargetPos, Core.m_Pos);
+	const float LeadTicks = TargetDist / 70.0f;
+	const float Lead = LeadTicks < 1.0f ? 1.0f : (LeadTicks > 9.0f ? 9.0f : LeadTicks);
+	const vec2 Predicted = TargetPos + pTarget->m_Vel * (Lead * 0.5f);
+	vec2 Aim = normalize(Predicted - Core.m_Pos + vec2(0.001f, 0.0f));
 	if(Hook != 0 && Best.m_FirstAim.x != 0.0f && Best.m_FirstAim.y != 0.0f)
 		Aim = Best.m_FirstAim;
 
@@ -468,7 +480,9 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		Hook = 1;
 
 	const float Dist = distance(TargetPos, Core.m_Pos);
-	if(Dist < 78.0f)
+	// Hammer only when the predicted target is inside the hammer reach and
+	// in front of the bot.
+	if(Dist < 86.0f && dot(normalize(Predicted - Core.m_Pos + vec2(0.001f, 0.0f)), Aim) > 0.6f)
 		Fire = 1;
 
 	// Optional gun finish (flag 9, off by default): shoot a frozen target.
