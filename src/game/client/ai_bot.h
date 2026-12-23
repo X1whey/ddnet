@@ -1,8 +1,10 @@
 #ifndef GAME_CLIENT_AI_BOT_H
 #define GAME_CLIENT_AI_BOT_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include <base/str.h>
 #include <base/vmath.h>
 #include <generated/protocol.h>
@@ -205,6 +207,8 @@ inline void AiBotSimStep(const CCollision *pCol, CAiBotSim *pS, int Dir, bool Ju
 			}
 			else if(bWall || pCol->IsSolid(New.x, New.y))
 			{
+				// Hooking a wall wastes the hook: punish it in the score.
+				pS->m_HookHits--;
 				pS->m_HookState = 0;
 				pS->m_HookPos = pS->m_Pos;
 			}
@@ -273,7 +277,97 @@ inline void AiBotSimStep(const CCollision *pCol, CAiBotSim *pS, int Dir, bool Ju
 	pS->m_Tick++;
 }
 
-inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal, bool bGoal)
+// Tile grid search for the next step toward To. Returns the center of the
+// next free cell, so the planner can walk around walls and ledges.
+inline bool AiBotNextWaypoint(const CCollision *pCol, vec2 From, vec2 To, vec2 *pOut)
+{
+	const int W = pCol->GetWidth();
+	const int H = pCol->GetHeight();
+	if(W <= 0 || H <= 0 || W * H > 250000)
+		return false;
+	const int SX = std::clamp((int)(From.x / 32.0f), 0, W - 1);
+	const int SY = std::clamp((int)(From.y / 32.0f), 0, H - 1);
+	const int TX = std::clamp((int)(To.x / 32.0f), 0, W - 1);
+	const int TY = std::clamp((int)(To.y / 32.0f), 0, H - 1);
+	if(SX == TX && SY == TY)
+		return false;
+	auto FreeCell = [&](int X, int Y) {
+		if(X < 0 || Y < 0 || X >= W || Y >= H)
+			return false;
+		const int PX = X * 32 + 16;
+		const int PY = Y * 32 + 16;
+		if(pCol->IsSolid(PX, PY) || pCol->IsSolid(PX, PY - 12))
+			return false;
+		if(pCol->IsSolid(PX - 12, PY) || pCol->IsSolid(PX + 12, PY))
+			return false;
+		return true;
+	};
+	static std::vector<int> s_Parent;
+	s_Parent.assign(W * H, -1);
+	const int Start = SY * W + SX;
+	const int Goal = TY * W + TX;
+	s_Parent[Start] = Start;
+	std::vector<int> vQueue;
+	vQueue.reserve(1024);
+	vQueue.push_back(Start);
+	static const int s_aDX[4] = {1, -1, 0, 0};
+	static const int s_aDY[4] = {0, 0, 1, -1};
+	bool bFound = false;
+	for(size_t Head = 0; Head < vQueue.size() && Head < 6000 && !bFound; Head++)
+	{
+		const int Cur = vQueue[Head];
+		const int CX = Cur % W;
+		const int CY = Cur / W;
+		for(int i = 0; i < 4; i++)
+		{
+			const int NX = CX + s_aDX[i];
+			const int NY = CY + s_aDY[i];
+			if(NX < 0 || NY < 0 || NX >= W || NY >= H)
+				continue;
+			const int Idx = NY * W + NX;
+			if(s_Parent[Idx] != -1)
+				continue;
+			if(!FreeCell(NX, NY))
+				continue;
+			s_Parent[Idx] = Cur;
+			if(Idx == Goal)
+			{
+				bFound = true;
+				break;
+			}
+			vQueue.push_back(Idx);
+		}
+	}
+	int Target = -1;
+	if(bFound)
+		Target = Goal;
+	else
+	{
+		// Goal cell can be inside a solid tile; use the closest reached cell.
+		float BestD = 1e9f;
+		for(int Idx : vQueue)
+		{
+			const vec2 P((float)(Idx % W) * 32.0f + 16.0f, (float)(Idx / W) * 32.0f + 16.0f);
+			const float D = distance(P, To);
+			if(D < BestD)
+			{
+				BestD = D;
+				Target = Idx;
+			}
+		}
+	}
+	if(Target < 0 || Target == Start || s_Parent[Target] == -1)
+		return false;
+	int Step = Target;
+	while(s_Parent[Step] != Start && s_Parent[Step] != Step && s_Parent[Step] != -1)
+		Step = s_Parent[Step];
+	if(s_Parent[Step] != Start)
+		return false;
+	*pOut = vec2((float)(Step % W) * 32.0f + 16.0f, (float)(Step / W) * 32.0f + 16.0f);
+	return true;
+}
+
+inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal, bool bGoal, vec2 NavPos, bool bNav)
 {
 	float Score = 0.0f;
 	if(AiTouchesFreeze(pCol, S.m_Pos))
@@ -297,8 +391,11 @@ inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal
 	}
 	const float Dist = distance(S.m_Pos, S.m_EnemyPos);
 	// Approach until the hammer can reach, then hold that spacing instead
-	// of walking into the enemy.
-	if(Dist > 56.0f)
+	// of walking into the enemy. When a wall is in the way, walk to the
+	// pathfinder waypoint first.
+	if(bNav && Dist > 70.0f)
+		Score -= distance(S.m_Pos, NavPos) * 2.2f;
+	else if(Dist > 56.0f)
 		Score -= (Dist - 56.0f) * 1.8f;
 	if(Dist < 40.0f)
 		Score -= (40.0f - Dist) * 14.0f;
@@ -319,7 +416,7 @@ struct CAiBotPlanNode
 };
 
 // Runs input sequences through the bot physics. The best first action wins.
-inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal, bool bGoal, int Horizon, int BeamWidth, CAiBotPlanNode &Best)
+inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal, bool bGoal, vec2 NavPos, bool bNav, int Horizon, int BeamWidth, CAiBotPlanNode &Best)
 {
 	static const int s_aDirs[3] = {-1, 0, 1};
 	std::vector<CAiBotPlanNode> vBeam;
@@ -362,7 +459,7 @@ inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal
 							Child.m_FirstHook = Hook ? 1 : 0;
 							Child.m_FirstAim = Aim;
 						}
-						Child.m_Score = AiBotSimScore(pCol, Child.m_Sim, Goal, bGoal);
+						Child.m_Score = AiBotSimScore(pCol, Child.m_Sim, Goal, bGoal, NavPos, bNav);
 						// Prefer plans that finish the job earlier.
 						Child.m_Score -= (float)Depth * 2.0f;
 						vNext.push_back(Child);
@@ -459,10 +556,15 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	Base.m_HookHits = 0;
 	Base.m_Tick = 0;
 
+	vec2 NavPos = TargetPos;
+	bool bNav = false;
+	if(!bGoal && distance(TargetPos, Core.m_Pos) > 150.0f && !AiBotLineClear(pCol, Core.m_Pos, TargetPos))
+		bNav = AiBotNextWaypoint(pCol, Core.m_Pos, TargetPos, &NavPos);
+
 	CAiBotPlanNode Best;
 	const int Horizon = 20;
 	const int BeamWidth = 22;
-	if(!AiBotSearch(pCol, Base, Goal, bGoal, Horizon, BeamWidth, Best))
+	if(!AiBotSearch(pCol, Base, Goal, bGoal, NavPos, bNav, Horizon, BeamWidth, Best))
 		return false;
 
 	int Dir = Best.m_FirstDir;
@@ -478,9 +580,12 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	if(Hook != 0 && Best.m_FirstAim.x != 0.0f && Best.m_FirstAim.y != 0.0f)
 		Aim = Best.m_FirstAim;
 
-	const bool bHolding = Core.HookedPlayer() >= 0 || Core.m_HookState == HOOK_GRABBED;
+	const bool bHolding = Core.HookedPlayer() >= 0;
+	const bool bWallHooked = Core.m_HookState == HOOK_GRABBED && Core.HookedPlayer() < 0;
 	if(bHolding)
 		Hook = 1;
+	else if(bWallHooked || Core.m_HookState == HOOK_FLYING)
+		Hook = 0;
 
 	const float Dist = distance(TargetPos, Core.m_Pos);
 	// Same hit test as the hammer itself: target center within 42 units of
