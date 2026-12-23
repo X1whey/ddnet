@@ -936,7 +936,7 @@ void CGameClient::OnRender()
 				if(aBuf[0])
 				{
 					TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.95f);
-					TextRender()->Text(0, S.x + Half + 4.0f, Top - 2.0f, 9.0f, aBuf, -1.0f);
+					TextRender()->Text(S.x + Half + 4.0f, Top - 2.0f, 9.0f, aBuf, -1.0f);
 					TextRender()->TextColor(TextRender()->DefaultTextColor());
 				}
 			}
