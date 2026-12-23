@@ -13,6 +13,13 @@
 
 // client
 MACRO_CONFIG_INT(ClPredict, cl_predict, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Predict client movements")
+MACRO_CONFIG_INT(ClVisual, cl_visual, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual overlay")
+MACRO_CONFIG_INT(ClVisualBox, cl_visual_box, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: boxes around players")
+MACRO_CONFIG_INT(ClVisualLines, cl_visual_lines, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: pointer lines to players")
+MACRO_CONFIG_INT(ClVisualHitboxes, cl_visual_hitboxes, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: hitboxes")
+MACRO_CONFIG_INT(ClVisualColor, cl_visual_color, 0, 0, 4, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: color preset")
+MACRO_CONFIG_INT(ClVisualBoxSize, cl_visual_box_size, 100, 40, 160, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: box size percent")
+MACRO_CONFIG_INT(ClVisualTeam, cl_visual_team, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Visual: only enemies")
 MACRO_CONFIG_INT(ClPredictDummy, cl_predict_dummy, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Predict dummy movements")
 MACRO_CONFIG_INT(ClPredictEvents, cl_predict_events, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Predict events (sounds, particles)")
 MACRO_CONFIG_INT(ClAntiPingLimit, cl_antiping_limit, 0, 0, 500, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Adds delay to antiping (0 to disable)")

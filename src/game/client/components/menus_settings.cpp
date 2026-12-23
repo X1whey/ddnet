@@ -1,7 +1,7 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "menus.h"
-#include <ios/ios_ai.h>
+#include <algorithm>
 
 #include <base/dbg.h>
 #include <base/math.h>
@@ -52,7 +52,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 		Localize("Sound"),
 		Localize("DDNet"),
 		Localize("Assets"),
-		"AI",
+		Localize("Visual"),
 		Localize("Credits")};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
 
@@ -117,10 +117,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_ASSETS);
 		RenderSettingsAssets(MainView);
 	}
-	else if(g_Config.m_UiSettingsPage == SETTINGS_AI)
+	else if(g_Config.m_UiSettingsPage == SETTINGS_VISUAL)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_GENERAL);
-		RenderSettingsAI(MainView);
+		RenderSettingsVisual(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_CREDITS)
 	{
@@ -409,54 +409,69 @@ bool CMenus::RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alp
 	return PrevPackedColor != *pColor;
 }
 
-void CMenus::RenderSettingsAI(CUIRect MainView)
+void CMenus::RenderSettingsVisual(CUIRect MainView)
 {
-#if defined(CONF_PLATFORM_IOS)
+	CUIRect Left, Right;
+	MainView.VSplitMid(&Left, &Right, 8.0f);
+	Left.Margin(4.0f, &Left);
+	Right.Margin(4.0f, &Right);
 	CUIRect Button;
-	const bool Russian = IosAiGetInt(1) == 1;
-	const int L = Russian ? 1 : 0;
-	static CButtonContainer s_aAIButtons[8];
+	static CButtonContainer s_aVisButtons[16];
 
-	MainView.HSplitTop(30.0f, &Button, &MainView);
-	Ui()->DoLabel(&Button, Russian ? "Бот" : "Bot", 22.0f, TEXTALIGN_ML);
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	Left.HSplitTop(24.0f, &Button, &Left);
+	Ui()->DoLabel(&Button, Localize("Visual"), 18.0f, TEXTALIGN_ML);
+	Left.HSplitTop(4.0f, nullptr, &Left);
 
-	// Interface language: Auto, Russian, English.
-	static const char *s_apLangLabel[2] = {"Language", "Язык"};
-	static const char *s_apLangChoice[3] = {"Auto", "Русский", "English"};
-	const int LangChoice = IosAiGetInt(2);
-	MainView.HSplitTop(26.0f, &Button, &MainView);
+	Left.HSplitTop(24.0f, &Button, &Left);
+	if(DoButton_CheckBox(&s_aVisButtons[0], Localize("Enable visual"), g_Config.m_ClVisual, &Button))
+		g_Config.m_ClVisual = g_Config.m_ClVisual ? 0 : 1;
+	Left.HSplitTop(2.0f, nullptr, &Left);
+
+	Left.HSplitTop(24.0f, &Button, &Left);
+	if(DoButton_CheckBox(&s_aVisButtons[1], Localize("Boxes"), g_Config.m_ClVisualBox, &Button))
+		g_Config.m_ClVisualBox = g_Config.m_ClVisualBox ? 0 : 1;
+	Left.HSplitTop(2.0f, nullptr, &Left);
+
+	Left.HSplitTop(24.0f, &Button, &Left);
+	if(DoButton_CheckBox(&s_aVisButtons[2], Localize("Pointer lines"), g_Config.m_ClVisualLines, &Button))
+		g_Config.m_ClVisualLines = g_Config.m_ClVisualLines ? 0 : 1;
+	Left.HSplitTop(2.0f, nullptr, &Left);
+
+	Left.HSplitTop(24.0f, &Button, &Left);
+	if(DoButton_CheckBox(&s_aVisButtons[3], Localize("Hitboxes"), g_Config.m_ClVisualHitboxes, &Button))
+		g_Config.m_ClVisualHitboxes = g_Config.m_ClVisualHitboxes ? 0 : 1;
+	Left.HSplitTop(2.0f, nullptr, &Left);
+
+	static const char *s_apColors[5] = {"White", "Red", "Green", "Cyan", "Yellow"};
+	Left.HSplitTop(24.0f, &Button, &Left);
 	{
 		char aBuf[64];
-		str_format(aBuf, sizeof(aBuf), "%s: %s", s_apLangLabel[L], s_apLangChoice[LangChoice]);
-		if(DoButton_Menu(&s_aAIButtons[0], aBuf, 0, &Button))
-			IosAiSetInt(1, (LangChoice + 1) % 3);
+		str_format(aBuf, sizeof(aBuf), "%s: %s", Localize("Color"), Localize(s_apColors[g_Config.m_ClVisualColor % 5]));
+		if(DoButton_Menu(&s_aVisButtons[4], aBuf, 0, &Button))
+			g_Config.m_ClVisualColor = (g_Config.m_ClVisualColor + 1) % 5;
 	}
-	MainView.HSplitTop(8.0f, nullptr, &MainView);
+	Left.HSplitTop(2.0f, nullptr, &Left);
 
-	static const char *s_apBotOn[2] = {"Bot enabled", "Бот включён"};
-	static const char *s_apWho[2][2] = {
-		{"Bot plays: dummy", "Bot plays: main tee"},
-		{"Бот играет: дама", "Бот играет: основная тиишка"}};
-	MainView.HSplitTop(26.0f, &Button, &MainView);
-	if(DoButton_CheckBox(&s_aAIButtons[1], s_apBotOn[L], IosAiGetFlag(7), &Button))
-		IosAiSetFlag(7, IosAiGetFlag(7) ? 0 : 1);
-	MainView.HSplitTop(4.0f, nullptr, &MainView);
-	const bool MainTee = IosAiGetFlag(8) != 0;
-	MainView.HSplitTop(26.0f, &Button, &MainView);
-	if(DoButton_Menu(&s_aAIButtons[2], s_apWho[L][MainTee ? 1 : 0], 0, &Button))
-		IosAiSetFlag(8, MainTee ? 0 : 1);
-	MainView.HSplitTop(4.0f, nullptr, &MainView);
-	// Bot: finish with shotgun, grenade or laser when they push the enemy into freeze.
-	static const char *s_apFlagsGun[2] = {"Bot: push with guns (shotgun/grenade/laser)", "Бот: добивать оружием (дробовик/граната/лазер)"};
-	MainView.HSplitTop(26.0f, &Button, &MainView);
-	if(DoButton_CheckBox(&s_aAIButtons[3], s_apFlagsGun[L], IosAiGetFlag(9), &Button))
-		IosAiSetFlag(9, IosAiGetFlag(9) ? 0 : 1);
-	MainView.HSplitTop(4.0f, nullptr, &MainView);
-	MainView.HSplitTop(22.0f, &Button, &MainView);
-	Ui()->DoLabel(&Button, Russian ? "Бот сам выбирает ближайшего врага" : "Bot picks the nearest enemy", 11.0f, TEXTALIGN_ML);
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-#else
-	Ui()->DoLabel(&MainView, "iOS only", 14.0f, TEXTALIGN_ML);
-#endif
+	Right.HSplitTop(24.0f, &Button, &Right);
+	if(DoButton_CheckBox(&s_aVisButtons[5], Localize("Only enemies"), g_Config.m_ClVisualTeam, &Button))
+		g_Config.m_ClVisualTeam = g_Config.m_ClVisualTeam ? 0 : 1;
+	Right.HSplitTop(2.0f, nullptr, &Right);
+
+	Right.HSplitTop(24.0f, &Button, &Right);
+	{
+		char aBuf[64];
+		str_format(aBuf, sizeof(aBuf), "%s: %d%%", Localize("Box size"), g_Config.m_ClVisualBoxSize);
+		if(DoButton_Menu(&s_aVisButtons[6], aBuf, 0, &Button))
+			g_Config.m_ClVisualBoxSize = g_Config.m_ClVisualBoxSize >= 160 ? 40 : g_Config.m_ClVisualBoxSize + 10;
+	}
+	Right.HSplitTop(2.0f, nullptr, &Right);
+	Right.HSplitTop(24.0f, &Button, &Right);
+	{
+		CUIRect Minus, Plus;
+		Button.VSplitMid(&Minus, &Plus, 4.0f);
+		if(DoButton_Menu(&s_aVisButtons[7], "-", 0, &Minus))
+			g_Config.m_ClVisualBoxSize = std::max(40, g_Config.m_ClVisualBoxSize - 10);
+		if(DoButton_Menu(&s_aVisButtons[8], "+", 0, &Plus))
+			g_Config.m_ClVisualBoxSize = std::min(160, g_Config.m_ClVisualBoxSize + 10);
+	}
 }

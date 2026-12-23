@@ -2,9 +2,6 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "controls.h"
 #include <game/gamecore.h>
-#include <game/client/ai_avoid.h>
-#include <game/client/ai_bot.h>
-#include <ios/ios_ai.h>
 
 #include <base/dbg.h>
 #include <base/mem.h>
@@ -359,29 +356,6 @@ int CControls::SnapInput(int *pData)
 			m_aInputData[!g_Config.m_ClDummy] = *pDummyInput;
 		}
 
-#if defined(CONF_PLATFORM_IOS)
-		static bool s_MainBotWasOn = false;
-		if((IosAiGetFlag(7) != 0 && IosAiGetFlag(8) != 0) || s_MainBotWasOn)
-		{
-			const int MainId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
-			if(MainId >= 0 && MainId < MAX_CLIENTS && GameClient()->m_aClients[MainId].m_Active && !GameClient()->m_aClients[MainId].m_DeepFrozen && !GameClient()->m_aClients[MainId].m_LiveFrozen)
-			{
-				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
-				const CCollision *pCol = GameClient()->Collision();
-				const bool bBotOn = IosAiGetFlag(7) != 0 && IosAiGetFlag(8) != 0;
-				if(bBotOn)
-					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], MainId, &GameClient()->m_PredictedWorld);
-				else if(s_MainBotWasOn)
-				{
-					m_aInputData[g_Config.m_ClDummy].m_Direction = 0;
-					m_aInputData[g_Config.m_ClDummy].m_Jump = 0;
-					m_aInputData[g_Config.m_ClDummy].m_Hook = 0;
-					m_aInputData[g_Config.m_ClDummy].m_Fire = 0;
-				}
-				s_MainBotWasOn = bBotOn;
-			}
-		}
-#endif
 
 		// stress testing
 		if(g_Config.m_DbgStress)
