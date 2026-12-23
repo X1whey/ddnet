@@ -11,6 +11,8 @@
 #include <game/collision.h>
 #include <game/gamecore.h>
 #include <game/client/ai_avoid.h>
+#include <game/client/prediction/gameworld.h>
+#include <game/client/prediction/entities/character.h>
 
 #if defined(CONF_PLATFORM_IOS)
 
@@ -277,6 +279,62 @@ inline void AiBotSimStep(const CCollision *pCol, CAiBotSim *pS, int Dir, bool Ju
 	pS->m_Tick++;
 }
 
+// Full world prediction: copy the live predicted world, marionette every
+// character with its last input and tick real physics forward. Returns enemy
+// positions for ticks 0..MaxTicks.
+inline int AiBotPredictEnemy(CGameWorld *pWorld, int LocalId, vec2 EnemyPos, vec2 *pOut, int MaxTicks)
+{
+	if(pWorld == nullptr || MaxTicks < 1)
+		return 0;
+	static CGameWorld s_World;
+	s_World.CopyWorld(pWorld);
+	int EnemyId = -1;
+	float Best = 1e9f;
+	for(int c = 0; c < MAX_CLIENTS; c++)
+	{
+		CCharacter *pChar = s_World.GetCharacterById(c);
+		if(pChar == nullptr || c == LocalId)
+			continue;
+		const float D = distance(pChar->Core()->m_Pos, EnemyPos);
+		if(D < Best)
+		{
+			Best = D;
+			EnemyId = c;
+		}
+	}
+	if(EnemyId < 0)
+		return 0;
+	CCharacter *pEnemy = s_World.GetCharacterById(EnemyId);
+	pOut[0] = pEnemy->Core()->m_Pos;
+	const int StartTick = s_World.GameTick();
+	for(int t = 1; t <= MaxTicks; t++)
+	{
+		for(int c = 0; c < MAX_CLIENTS; c++)
+		{
+			CCharacter *pChar = s_World.GetCharacterById(c);
+			if(pChar == nullptr)
+				continue;
+			CNetObj_PlayerInput Inp = pChar->Core()->m_Input;
+			pChar->OnDirectInput(&Inp);
+		}
+		s_World.m_GameTick = StartTick + t;
+		for(int c = 0; c < MAX_CLIENTS; c++)
+		{
+			CCharacter *pChar = s_World.GetCharacterById(c);
+			if(pChar == nullptr)
+				continue;
+			CNetObj_PlayerInput Inp = pChar->Core()->m_Input;
+			pChar->OnPredictedInput(&Inp);
+		}
+		s_World.Tick();
+		pEnemy = s_World.GetCharacterById(EnemyId);
+		if(pEnemy == nullptr)
+			return t - 1;
+		pOut[t] = pEnemy->Core()->m_Pos;
+	}
+	return MaxTicks;
+}
+
 // Tile grid search for the next step toward To. Returns the center of the
 // next free cell, so the planner can walk around walls and ledges.
 inline bool AiBotNextWaypoint(const CCollision *pCol, vec2 From, vec2 To, vec2 *pOut)
@@ -480,7 +538,7 @@ inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal
 
 // Block bot: plans hook, drag and hammer hits in simulation and only fights
 // the nicks from the target list or anyone who hooked the bot.
-inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, int LocalId)
+inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetObj_PlayerInput *pInput, int LocalId, CGameWorld *pWorld = nullptr)
 {
 	static unsigned s_Tick = 0;
 	s_Tick++;
@@ -590,8 +648,22 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 	const float Dist = distance(TargetPos, Core.m_Pos);
 	// Same hit test as the hammer itself: target center within 42 units of
 	// the hammer point 21 units in front of the tee.
+	// Predict the enemy path with the real world physics when available.
+	vec2 aPred[11];
+	int NumPred = 0;
+	if(pWorld != nullptr)
+		NumPred = AiBotPredictEnemy(pWorld, LocalId, TargetPos, aPred, 10);
+	const vec2 NextTarget = NumPred >= 1 ? aPred[1] : TargetPos + pTarget->m_Vel;
+	if(Hook != 0 && NumPred >= 1)
+	{
+		const int HT = Dist < 80.0f ? 1 : (int)(Dist / 80.0f + 0.5f);
+		const int Idx = HT < 1 ? 1 : (HT > NumPred ? NumPred : HT);
+		Aim = normalize(aPred[Idx] - Core.m_Pos + vec2(0.001f, 0.0f));
+	}
+	else if(NumPred >= 1)
+		Aim = normalize(NextTarget - Core.m_Pos + vec2(0.001f, 0.0f));
+
 	const vec2 HammerAt = Core.m_Pos + Aim * 21.0f;
-	const vec2 NextTarget = TargetPos + pTarget->m_Vel;
 	if(distance(HammerAt, TargetPos) < 42.0f || distance(HammerAt, NextTarget) < 42.0f)
 		Fire = 1;
 	// Step back if the enemy is closer than hammer spacing.

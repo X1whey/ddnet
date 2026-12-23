@@ -638,7 +638,7 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 				const CCollision *pCol = Collision();
 				const bool bBotOn = IosAiGetFlag(7) != 0 && IosAiGetFlag(8) == 0;
 				if(bBotOn)
-					AiBotStep(pCol, Core, &m_DummyInput, DummyId);
+					AiBotStep(pCol, Core, &m_DummyInput, DummyId, &m_PredictedWorld);
 				else if(s_DummyBotWasOn)
 				{
 					m_DummyInput.m_Direction = 0;

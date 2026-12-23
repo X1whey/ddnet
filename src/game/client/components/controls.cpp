@@ -370,7 +370,7 @@ int CControls::SnapInput(int *pData)
 				const CCollision *pCol = GameClient()->Collision();
 				const bool bBotOn = IosAiGetFlag(7) != 0 && IosAiGetFlag(8) != 0;
 				if(bBotOn)
-					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], MainId);
+					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], MainId, &GameClient()->m_PredictedWorld);
 				else if(s_MainBotWasOn)
 				{
 					m_aInputData[g_Config.m_ClDummy].m_Direction = 0;
