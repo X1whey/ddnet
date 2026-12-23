@@ -1,0 +1,24 @@
+name: apply-bot5
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-bot5.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply wall hook fix and pathfinder
+        run: |
+          set -e
+          curl -sL -o /tmp/bot5.patch "https://tmpfiles.org/dl/1797985897.6a1ed832ff8054c2/wWAz4SUNmBBK/bot5.patch"
+          git apply --whitespace=nowarn /tmp/bot5.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src/game/client/ai_bot.h
+          git commit -m "fix(bot): never hold wall hook; add grid pathfinder waypoint"
+          git rm -q .github/workflows/apply-bot5.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
