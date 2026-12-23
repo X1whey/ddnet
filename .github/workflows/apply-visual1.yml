@@ -1,0 +1,25 @@
+name: apply-visual1
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-visual1.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply clean visual patch
+        run: |
+          set -e
+          curl -sL -o /tmp/visual1.patch "https://tmpfiles.org/dl/1797987475.1d7c2a5ef4a05c30/wiAK45Vpq8u5/visual1.patch"
+          head -c 80 /tmp/visual1.patch
+          git apply --whitespace=nowarn /tmp/visual1.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src
+          git commit -m "feat: clean client, remove bot, add Visual tab with boxes, lines, hitboxes"
+          git rm -q .github/workflows/apply-visual1.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
