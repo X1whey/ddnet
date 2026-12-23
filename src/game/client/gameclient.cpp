@@ -3,6 +3,8 @@
 
 #include "gameclient.h"
 
+#include <algorithm>
+
 #include "components/background.h"
 #include "components/binds.h"
 #include "components/broadcast.h"

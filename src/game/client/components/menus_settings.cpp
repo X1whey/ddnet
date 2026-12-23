@@ -478,8 +478,6 @@ void CMenus::RenderSettingsVisual(CUIRect MainView)
 	static const char *s_apRightChecks[6][2] = {
 		{"Names", "Имена"}, {"Health bars", "Здоровье"}, {"Distance", "Дистанция"},
 		{"Tracers", "Трассеры"}, {"Dotted boxes", "Пунктирные боксы"}, {"Freeze timer", "Заморозка"}};
-	static const bool *s_apRightOff[6] = {
-		nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 	for(int i = 0; i < 6; i++)
 	{
 		Right.HSplitTop(24.0f, &Button, &Right);
