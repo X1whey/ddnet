@@ -434,16 +434,19 @@ void CMenus::RenderSettingsAI(CUIRect MainView)
 	}
 	MainView.HSplitTop(8.0f, nullptr, &MainView);
 
-	static const char *s_apFlagsBot[2][2] = {
-		{"Bot (dummy)", "Bot (main tee)"},
-		{"Бот (дама)", "Бот (основной)"}};
-	for(int i = 0; i < 2; i++)
-	{
-		MainView.HSplitTop(26.0f, &Button, &MainView);
-		if(DoButton_CheckBox(&s_aAIButtons[1 + i], s_apFlagsBot[L][i], IosAiGetFlag(7 + i), &Button))
-			IosAiSetFlag(7 + i, IosAiGetFlag(7 + i) ? 0 : 1);
-		MainView.HSplitTop(4.0f, nullptr, &MainView);
-	}
+	static const char *s_apBotOn[2] = {"Bot enabled", "Бот включён"};
+	static const char *s_apWho[2][2] = {
+		{"Bot plays: dummy", "Bot plays: main tee"},
+		{"Бот играет: дама", "Бот играет: основная тиишка"}};
+	MainView.HSplitTop(26.0f, &Button, &MainView);
+	if(DoButton_CheckBox(&s_aAIButtons[1], s_apBotOn[L], IosAiGetFlag(7), &Button))
+		IosAiSetFlag(7, IosAiGetFlag(7) ? 0 : 1);
+	MainView.HSplitTop(4.0f, nullptr, &MainView);
+	const bool MainTee = IosAiGetFlag(8) != 0;
+	MainView.HSplitTop(26.0f, &Button, &MainView);
+	if(DoButton_Menu(&s_aAIButtons[2], s_apWho[L][MainTee ? 1 : 0], 0, &Button))
+		IosAiSetFlag(8, MainTee ? 0 : 1);
+	MainView.HSplitTop(4.0f, nullptr, &MainView);
 	// Bot: finish with shotgun, grenade or laser when they push the enemy into freeze.
 	static const char *s_apFlagsGun[2] = {"Bot: push with guns (shotgun/grenade/laser)", "Бот: добивать оружием (дробовик/граната/лазер)"};
 	MainView.HSplitTop(26.0f, &Button, &MainView);

@@ -361,14 +361,14 @@ int CControls::SnapInput(int *pData)
 
 #if defined(CONF_PLATFORM_IOS)
 		static bool s_MainBotWasOn = false;
-		if(IosAiGetFlag(8) != 0 || s_MainBotWasOn)
+		if((IosAiGetFlag(7) != 0 && IosAiGetFlag(8) != 0) || s_MainBotWasOn)
 		{
 			const int MainId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
 			if(MainId >= 0 && MainId < MAX_CLIENTS && GameClient()->m_aClients[MainId].m_Active && !GameClient()->m_aClients[MainId].m_DeepFrozen && !GameClient()->m_aClients[MainId].m_LiveFrozen)
 			{
 				const CCharacterCore &Core = GameClient()->m_aClients[MainId].m_Predicted;
 				const CCollision *pCol = GameClient()->Collision();
-				const bool bBotOn = IosAiGetFlag(8) != 0;
+				const bool bBotOn = IosAiGetFlag(7) != 0 && IosAiGetFlag(8) != 0;
 				if(bBotOn)
 					AiBotStep(pCol, Core, &m_aInputData[g_Config.m_ClDummy], MainId);
 				else if(s_MainBotWasOn)

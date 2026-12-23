@@ -261,7 +261,7 @@ inline void AiBotSimStep(const CCollision *pCol, CAiBotSim *pS, int Dir, bool Ju
 		pS->m_EnemyVel.x *= 0.5f;
 	else
 		pS->m_EnemyVel.x *= 0.95f;
-	if(Fire && pS->m_HammerCd == 0 && distance(pS->m_Pos, pS->m_EnemyPos) < 82.0f)
+	if(Fire && pS->m_HammerCd == 0 && distance(pS->m_Pos + Aim * 21.0f, pS->m_EnemyPos) < 42.0f)
 	{
 		const vec2 Push = normalize(pS->m_EnemyPos - pS->m_Pos);
 		pS->m_EnemyVel += Push * 9.0f + vec2(0.0f, -4.0f);
@@ -296,11 +296,14 @@ inline float AiBotSimScore(const CCollision *pCol, const CAiBotSim &S, vec2 Goal
 		Score += S.m_HookHits * 40.0f;
 	}
 	const float Dist = distance(S.m_Pos, S.m_EnemyPos);
-	// Always close the distance and stay in hammer range so the bot fights
-	// even when there is no freeze goal nearby.
-	Score -= Dist * 1.6f;
-	if(Dist < 90.0f)
-		Score += 140.0f;
+	// Approach until the hammer can reach, then hold that spacing instead
+	// of walking into the enemy.
+	if(Dist > 56.0f)
+		Score -= (Dist - 56.0f) * 1.8f;
+	if(Dist < 40.0f)
+		Score -= (40.0f - Dist) * 14.0f;
+	if(Dist <= 62.0f && Dist >= 42.0f)
+		Score += 120.0f;
 	Score += S.m_HammerHits * 320.0f;
 	return Score;
 }
@@ -350,7 +353,7 @@ inline bool AiBotSearch(const CCollision *pCol, const CAiBotSim &Base, vec2 Goal
 						const float HookTicks = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) / 70.0f;
 						const float Lead = HookTicks < 1.0f ? 1.0f : (HookTicks > 9.0f ? 9.0f : HookTicks);
 						const vec2 Aim = normalize(Node.m_Sim.m_EnemyPos + Node.m_Sim.m_EnemyVel * Lead - Node.m_Sim.m_Pos + vec2(0.001f, 0.0f));
-						const bool bFire = distance(Node.m_Sim.m_Pos, Node.m_Sim.m_EnemyPos) < 84.0f;
+						const bool bFire = distance(Node.m_Sim.m_Pos + Aim * 21.0f, Node.m_Sim.m_EnemyPos) < 42.0f;
 						AiBotSimStep(pCol, &Child.m_Sim, Dir, Jump, Hook, Aim, bFire);
 						if(Depth == 0)
 						{
@@ -480,10 +483,18 @@ inline bool AiBotStep(const CCollision *pCol, const CCharacterCore &Core, CNetOb
 		Hook = 1;
 
 	const float Dist = distance(TargetPos, Core.m_Pos);
-	// Hammer only when the predicted target is inside the hammer reach and
-	// in front of the bot.
-	if(Dist < 86.0f && dot(normalize(Predicted - Core.m_Pos + vec2(0.001f, 0.0f)), Aim) > 0.6f)
+	// Same hit test as the hammer itself: target center within 42 units of
+	// the hammer point 21 units in front of the tee.
+	const vec2 HammerAt = Core.m_Pos + Aim * 21.0f;
+	const vec2 NextTarget = TargetPos + pTarget->m_Vel;
+	if(distance(HammerAt, TargetPos) < 42.0f || distance(HammerAt, NextTarget) < 42.0f)
 		Fire = 1;
+	// Step back if the enemy is closer than hammer spacing.
+	if(Dist < 36.0f && Dir == 0)
+	{
+		const float DX = TargetPos.x - Core.m_Pos.x;
+		Dir = DX > 0.0f ? -1 : 1;
+	}
 
 	// Optional gun finish (flag 9, off by default): shoot a frozen target.
 	const bool bGun = IosAiGetFlag(9) != 0;
