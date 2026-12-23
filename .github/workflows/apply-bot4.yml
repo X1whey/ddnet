@@ -1,0 +1,24 @@
+name: apply-bot4
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-bot4.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply bot spacing, hammer timing, tee selector
+        run: |
+          set -e
+          curl -sL -o /tmp/bot4.patch "https://tmpfiles.org/dl/1797985127.d3a1b1ca0670c840/wyAU4FUbjb0X/bot4.patch"
+          git apply --whitespace=nowarn /tmp/bot4.patch
+          git config user.name X1whey
+          git config user.email lopatyuk268@gmail.com
+          git add src/game/client/ai_bot.h src/game/client/components/menus_settings.cpp src/game/client/gameclient.cpp src/game/client/components/controls.cpp
+          git commit -m "feat(bot): hammer reach timing, keep spacing, choose dummy or main tee"
+          git rm -q .github/workflows/apply-bot4.yml
+          git commit -m "chore: remove temporary workflow"
+          git push
