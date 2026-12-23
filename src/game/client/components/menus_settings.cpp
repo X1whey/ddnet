@@ -474,4 +474,18 @@ void CMenus::RenderSettingsVisual(CUIRect MainView)
 		if(DoButton_Menu(&s_aVisButtons[8], "+", 0, &Plus))
 			g_Config.m_ClVisualBoxSize = std::min(160, g_Config.m_ClVisualBoxSize + 10);
 	}
+	Right.HSplitTop(4.0f, nullptr, &Right);
+	static const char *s_apRightChecks[6][2] = {
+		{"Names", "Имена"}, {"Health bars", "Здоровье"}, {"Distance", "Дистанция"},
+		{"Tracers", "Трассеры"}, {"Dotted boxes", "Пунктирные боксы"}, {"Freeze timer", "Заморозка"}};
+	static const bool *s_apRightOff[6] = {
+		nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+	for(int i = 0; i < 6; i++)
+	{
+		Right.HSplitTop(24.0f, &Button, &Right);
+		int *pVal = i == 0 ? &g_Config.m_ClVisualNames : i == 1 ? &g_Config.m_ClVisualHealth : i == 2 ? &g_Config.m_ClVisualDist : i == 3 ? &g_Config.m_ClVisualTracer : i == 4 ? &g_Config.m_ClVisualDotted : &g_Config.m_ClVisualFreeze;
+		if(DoButton_CheckBox(&s_aVisButtons[9 + i], Localize(s_apRightChecks[i][0]), *pVal, &Button))
+			*pVal = *pVal ? 0 : 1;
+		Right.HSplitTop(2.0f, nullptr, &Right);
+	}
 }

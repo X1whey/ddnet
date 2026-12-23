@@ -883,7 +883,7 @@ void CGameClient::OnRender()
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnRender();
 
-	// Visual overlay: boxes, pointer lines and hitboxes for other players.
+	// Visual overlay: boxes, pointer lines, hitboxes, tracers and labels.
 	if(Client()->State() == IClient::STATE_ONLINE && g_Config.m_ClVisual && !m_Menus.IsActive())
 	{
 		const vec2 Center = m_Camera.m_Center;
@@ -898,9 +898,36 @@ void CGameClient::OnRender()
 		else if(g_Config.m_ClVisualColor == 4) { R = 1.0f; G = 0.9f; B = 0.3f; }
 		const float Half = 28.0f * (float)g_Config.m_ClVisualBoxSize / 100.0f;
 		const vec2 ScreenSize = Graphics()->ScreenSize();
-		static IGraphics::CLineItem s_aLines[2048];
+		const vec2 ScreenBottom(Center.x, ScreenRect.m_BottomRight.y);
+		static IGraphics::CLineItem s_aLines[4096];
 		int Num = 0;
-		for(int c = 0; c < MAX_CLIENTS && Num < 2040; c++)
+		auto AddBox = [&](vec2 P, float H, bool bDotted) {
+			if(!bDotted)
+			{
+				if(Num + 4 >= 4096) return;
+				const float X0 = P.x - H, X1 = P.x + H, Y0 = P.y - H, Y1 = P.y + H;
+				s_aLines[Num++] = IGraphics::CLineItem(X0, Y0, X1, Y0);
+				s_aLines[Num++] = IGraphics::CLineItem(X1, Y0, X1, Y1);
+				s_aLines[Num++] = IGraphics::CLineItem(X1, Y1, X0, Y1);
+				s_aLines[Num++] = IGraphics::CLineItem(X0, Y1, X0, Y0);
+				return;
+			}
+			const float X0 = P.x - H, X1 = P.x + H, Y0 = P.y - H, Y1 = P.y + H;
+			const float Step = 8.0f;
+			for(float x = X0; x < X1 && Num + 2 < 4096; x += Step * 2.0f)
+			{
+				const float XA = x, XB = x + Step > X1 ? X1 : x + Step;
+				s_aLines[Num++] = IGraphics::CLineItem(XA, Y0, XB, Y0);
+				s_aLines[Num++] = IGraphics::CLineItem(XA, Y1, XB, Y1);
+			}
+			for(float y = Y0; y < Y1 && Num + 2 < 4096; y += Step * 2.0f)
+			{
+				const float YA = y, YB = y + Step > Y1 ? Y1 : y + Step;
+				s_aLines[Num++] = IGraphics::CLineItem(X0, YA, X0, YB);
+				s_aLines[Num++] = IGraphics::CLineItem(X1, YA, X1, YB);
+			}
+		};
+		for(int c = 0; c < MAX_CLIENTS && Num < 4080; c++)
 		{
 			const CClientData &Cd = m_aClients[c];
 			if(!Cd.m_Active || c == LocalId || c == m_aLocalIds[0] || c == m_aLocalIds[1])
@@ -908,27 +935,20 @@ void CGameClient::OnRender()
 			if(g_Config.m_ClVisualTeam && Cd.m_Team != 0 && Cd.m_Team == LocalTeam)
 				continue;
 			const vec2 P = Cd.m_Predicted.m_Pos;
+			const bool bFreeze = Cd.m_DeepFrozen || Cd.m_LiveFrozen;
 			if(g_Config.m_ClVisualBox)
-			{
-				const float X0 = P.x - Half, X1 = P.x + Half;
-				const float Y0 = P.y - Half, Y1 = P.y + Half;
-				s_aLines[Num++] = IGraphics::CLineItem(X0, Y0, X1, Y0);
-				s_aLines[Num++] = IGraphics::CLineItem(X1, Y0, X1, Y1);
-				s_aLines[Num++] = IGraphics::CLineItem(X1, Y1, X0, Y1);
-				s_aLines[Num++] = IGraphics::CLineItem(X0, Y1, X0, Y0);
-			}
-			if(g_Config.m_ClVisualLines)
-			{
+				AddBox(P, Half, g_Config.m_ClVisualDotted != 0);
+			if(g_Config.m_ClVisualLines && Num + 1 < 4096)
 				s_aLines[Num++] = IGraphics::CLineItem(Center.x, Center.y, P.x, P.y);
-			}
+			if(g_Config.m_ClVisualTracer && Num + 1 < 4096)
+				s_aLines[Num++] = IGraphics::CLineItem(ScreenBottom.x, ScreenBottom.y, P.x, P.y);
 			if(g_Config.m_ClVisualHitboxes)
+				AddBox(P, 28.0f, false);
+			if(g_Config.m_ClVisualFreeze && bFreeze)
 			{
-				const float HX0 = P.x - 28.0f, HX1 = P.x + 28.0f;
-				const float HY0 = P.y - 28.0f, HY1 = P.y + 28.0f;
-				s_aLines[Num++] = IGraphics::CLineItem(HX0, HY0, HX1, HY0);
-				s_aLines[Num++] = IGraphics::CLineItem(HX1, HY0, HX1, HY1);
-				s_aLines[Num++] = IGraphics::CLineItem(HX1, HY1, HX0, HY1);
-				s_aLines[Num++] = IGraphics::CLineItem(HX0, HY1, HX0, HY0);
+				AddBox(P, Half + 4.0f, false);
+				if(Num + 1 < 4096)
+					s_aLines[Num++] = IGraphics::CLineItem(P.x - Half, P.y - Half, P.x + Half, P.y + Half);
 			}
 		}
 		if(Num > 0)
@@ -938,8 +958,60 @@ void CGameClient::OnRender()
 			Graphics()->LinesDraw(s_aLines, Num);
 			Graphics()->LinesEnd();
 		}
-		// restore interface mapping
+		// Labels in screen space: name, health bar and distance.
 		Graphics()->MapScreenToInterface(ScreenSize.x * 0.5f, ScreenSize.y * 0.5f, 1.0f);
+		const vec2 WorldSize = ScreenRect.m_BottomRight - ScreenRect.m_TopLeft;
+		for(int c = 0; c < MAX_CLIENTS; c++)
+		{
+			const CClientData &Cd = m_aClients[c];
+			if(!Cd.m_Active || c == LocalId || c == m_aLocalIds[0] || c == m_aLocalIds[1])
+				continue;
+			if(g_Config.m_ClVisualTeam && Cd.m_Team != 0 && Cd.m_Team == LocalTeam)
+				continue;
+			const vec2 P = Cd.m_Predicted.m_Pos;
+			const vec2 S((P.x - ScreenRect.m_TopLeft.x) / WorldSize.x * ScreenSize.x, (P.y - ScreenRect.m_TopLeft.y) / WorldSize.y * ScreenSize.y);
+			const float Top = S.y - Half - 10.0f;
+			if(g_Config.m_ClVisualHealth && c < MAX_CLIENTS)
+			{
+				const int Health = m_Snap.m_aCharacters[c].m_Active ? m_Snap.m_aCharacters[c].m_Cur.m_Health : 0;
+				const float W = 44.0f;
+				Graphics()->TextureClear();
+				Graphics()->QuadsBegin();
+				Graphics()->SetColor(0.05f, 0.05f, 0.05f, 0.8f);
+				IGraphics::CQuadItem Bg(S.x - W * 0.5f, Top - 14.0f, W, 4.0f);
+				Graphics()->QuadsDrawTL(&Bg, 1);
+				Graphics()->SetColor(0.2f, 0.9f, 0.2f, 0.9f);
+				IGraphics::CQuadItem Fg(S.x - W * 0.5f, Top - 14.0f, W * std::clamp(Health, 0, 10) / 10.0f, 4.0f);
+				Graphics()->QuadsDrawTL(&Fg, 1);
+				Graphics()->QuadsEnd();
+			}
+			if(g_Config.m_ClVisualNames || g_Config.m_ClVisualDist || g_Config.m_ClVisualFreeze)
+			{
+				char aBuf[128];
+				aBuf[0] = 0;
+				if(g_Config.m_ClVisualNames)
+					str_append(aBuf, Cd.m_aName);
+				if(g_Config.m_ClVisualDist)
+				{
+					char aTmp[32];
+					str_format(aTmp, sizeof(aTmp), "%s%d", aBuf[0] ? " " : "", (int)(distance(Cd.m_Predicted.m_Pos, m_aClients[LocalId].m_Predicted.m_Pos) / 32.0f));
+					str_append(aBuf, aTmp);
+				}
+				if(g_Config.m_ClVisualFreeze && (Cd.m_DeepFrozen || Cd.m_LiveFrozen))
+				{
+					char aTmp[32];
+					const int Left = Cd.m_FreezeEnd > 0 ? std::max(0, (Cd.m_FreezeEnd - Client()->GameTick(0)) / 50) : 0;
+					str_format(aTmp, sizeof(aTmp), " F%d", Left);
+					str_append(aBuf, aTmp);
+				}
+				if(aBuf[0])
+				{
+					TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.95f);
+					TextRender()->Text(0, S.x + Half + 4.0f, Top - 2.0f, 9.0f, aBuf, -1.0f);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				}
+			}
+		}
 	}
 	Ui()->OnRenderTooltip();
 
