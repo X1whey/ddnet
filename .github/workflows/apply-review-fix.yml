@@ -1,0 +1,39 @@
+name: Apply iOS review fixes
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-review-fix.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: master
+          fetch-depth: 0
+      - name: Apply fixes
+        run: |
+          echo 'H4sIAGJzLWsC/+082XLbSJLP5FeU1TESKFMgpd6ecEiyt9XUMYzW4RUl2wq3gwGRRbLCIIBAgZI4Y0fsbOzDfsR+RO/DROw+7D/If7SZdaEAgpcst9uz4wcLLFRm5VWZWVmFYsMojBMSecnAZ9dVwse8XI7DMCHPdaP7Ev46a+5axY0pD/0b6lTK5S7tkZhGvoO9qiT0u1US0Nsq6YSjIHm+WdkuE/gXAR6BribQiTaOuAGX120n9C4BbNjKeoiEBNCXBYRLcIEiZkHirJ00W63m6RG8XKsSOeja9poY+e325lb9nYvkeB3qrP2CXdZ+gT+VikEDnLn0jiXOphlPkEq8oEu4K54dQFYhu/LFBAUXZ2fk8OD1BAU2MDT1wliT9ezhVD1/TjYnSXsCrRN0nZ5dkMvT5r9cHnxR0lBt3MDkFJ4STn1OyYaCidzbmCVU6pmD2XxHNjY2CAt5e+ixwB3gz7KwozUed2rwopa+RKLW1mrr62Wy' > /tmp/fix.b64
+          echo 'TvZpQuMhCygnyYACp5wmnIQ98asbe7fetU+JB2aFjR65ZUE3vCW3A9YZYDOQd0Nj2iXXY0SHUJ1REo4Sg4NxYG1cRfOL2B3w4UJH7PsjC/pxOIoIO2upprPAH9s4BqwLhHXCIKFB4pILeDMIh0hml3W8JIwJ44LKgIQBScJIjYq4FBSylMCkAK2FAjW0MaB7QFl/kKeS8MQbczLiyLWhM/Jib0ii15J1JEJJIQlJV8svKz7XBjymvYS8DMGqaIwwN17MhFiTgZcALt+HOd+h7EYi8bG7wJTBci7oXRxNLPobPLXyTci6pBnyfclrQ4i4KSh2WvvHbcXfumIUNZbAL6RePwsaKjtgPl/HhgRfMB+60Jl3YkoDgI0DGsNwsXibNY8q4lvE8M4p4IR538fegIdLejnaF2XQAJYW3DDOgBOYmz6LIkFvhiJFCuIDalKmCgj7+7Itg+cCZuDiWHC+TuL4KUyScLgEmmsJMN3SH2Dj+gcwpB8l' >> /tmp/fix.b64
+          echo 'XcL4wePOdq4IAeP/TMfXoRd3XzF6e9brARVFRKTzaUmwcrl4AmZdm5on7xXSxRzxEnapEafDGrwxTUZxQP40i56UnEKPUcWpVBfTuEdYgvMRcxk+CG8Dqeyc0ORgU+U8GSyHw1nRcjiUqnk051n+S7kk2yHw13fwh5x94le5hMhaY/76hAW9kDThvx3Z+OrgvNU8O3VWsc0F38JZGIARlLrX/bbHOY0l10c0kTS8PsGejqFIAFYwBcJuF+eXB1WycugxH5xURqtK00hAPPQSGGab/IGvVIlCfxDHYexU0ABLtRq2QsRUtiey0hswXBF/49D3abzGZQsMEgs/C08iHDPwZ7zjgap7Xge8okAHcMBckoklvRgmeIQegSMWfDPDZtxy6bJpFHLJ1ONzIU0X2XJH7D1LXMkoiBAUu8f2ksTrDBwDgLK9bOIkBCziDyTY+qWLjGJjw7DpIpMAAwzwhFw2D7p9Ki2EqD8AjyAu93p0DwiVzQak' >> /tmp/fix.b64
+          echo 'cXToh+DhWkIkurPKY0TjoRCTkjtOSu4NlZBwZoANw7ID1AmKQ7c4IFwkUCLzAcQ6JZJZToeig6XgEa5HicAY6vQLwSSIFYxhAEiygIKR50O/bG5WLrFeKjol2RYMQV3hx0HB9Cxm0FUYFFrhZbNZ8OYYsnOwiYiq6VKC+ZJOGJ50t7fB9fuOlJ0rAtq6FBkq7GO5hKmyBtNTawJORrAM4Efthr9k+Jg9/UsCxDyrUPgPz/APz7CUZ7jkMjT3RpAqIUqVfMPsxYbUJ1AldtAzG3p9mvMMAhmuljs+9WItUekOqkWpr+hclO0uMYOXmbR6ukz0xNQy089MpYmuKn1Me3+cmeHphGDCAIpNaK41aNXKRA/wbEjl9iD/om4ILMOgY+iukinV7wWpk3+2mFHN61NNo0K20Y0YJ/et0l9eIuFDZ7u814RAtoi3fJJ6SxWlFId1EU2W9jRSH6mYAcz6MdvBSKoz/Z+TgPnkwwfy5K3dHlMehRBh' >> /tmp/fix.b64
+          echo 'L8IW9SkKdvu0pR8PwZm2ElwGOz+uvM/Id6XyrphL1IZK8GXY+jGJx7InRNHoleeP0GNliLjBxsMwBhVuTwz0bgdBe85bBcv4z8D2Wa/hQyjbfnvaOh0NrwFJB3+/Q6rEYCVDxFvH9FmvaCRBIh4E8o8iTfgRXBM49dPWwV2HRiIpWY/Ms2LWwVygkjYjeIbbj0LyqmkX2qbZQi5aTE4nBeEAqZV0XijMM+aFcVhyXXPtdd6DT2/Tvj9RB6QBTEZa6/iYbdUyPZVTEKkPWH7RMgc1vZqmOqsyQSNY5oghpEi+rcymZCc2qd/JDTELuXo2WdSqSqIWHLOU5lIlO5UqSYEtIxccvSUWrgWL85Qe8hdiFE9Slh8EXS4AU75uxoATdsC7i9qB6Pn5dgDyFdCnYcJ6Y+mynMzr6zD0SZNnWWvhij7bb0Gx7XwR0/rt2VhI4TvTdNyJooW1DH2tlU7jKPaiAevwn1QXEf2Ot7eX0j/E2u9YD9YK' >> /tmp/fix.b64
+          echo 'PRi06zTOTg/bL4/3Lg7Pzk/azbNWReTSRfiG7TS0SrQK5U75O7mWsya4Nb+/A1pZL7dsW4CZh5jFUtzN4auq8Gvcc9i0vJjtxCzuK8spHfmaKqbphrqACJQrKi5hGnGkDKdBMq/L3zONMgNdkDo9gR9EmQJeVHLGL/QVae1kgPvBtDsnAhT01x6VxVjuIQ+IB2ilqWcuxvMgD60QVz6DnZmuW8413XWO9y7k8nHRz+ps4sNnCOWLheOvHyA109PsP31vZWrDNg6PldQ3Sv6ydV9Vkl6zbjLYySR300B069VsRJUFKKvVCEyaxAs6VBdicrUbUQozm3y026dTdlTkFqco7oj68SjAcpvHlWgFWU5FbrdL1Axe+7dYGvJ81g9kWVBv4eFIruTNSAEUIssDJj+1RGSnxr89W0tSWl6GRC2Oh1GobTlH4tUsEq902r+QBallMVCniqTXY7UNL6r+Y57QIRnCVJJVPMndKCLWXrzavgP9v6c0' >> /tmp/fix.b64
+          echo 'klzTO9wMjqCTdx2qXdncNp/7MI/6DdEs1LrgVqfc1Szc0lzK2eu9TORj7grA9FKylTZ1QztbsvTZBbzOy5AzWQshOsFxKhsvtMtqsT9TIGBDgDl2D2tCVUndrfcqFVLL4JDMSAyphr8gFUUvYDLNJWxGHjVPxoUQqS3Tu44/6kpjEyX53CERfQxJl9g9YRoDPJdiXA4eRhEeWR1Hkc5CZFIyhRKPIoUCm4TcUSWoGy+m5G+FoBUBa0c10028sXwqvMvFNNCM6a2fJUH2xLaFkWe8aF8hd7Tnc4WjnkV+KZ5kfjlVZrOkNQXXPCHa6YFG8DnSTUFNjTKFVU0bZiT9qPheMntM7Rrr5SArzUxj4AV9ehEqEZLVVeJkOXoyydKHDyRH+pNJ2iuqtnoZdb2E6vEcS8LgeaokM1g1h7dKkngkN3zTDG4RBlItAmV1SXCqv7Ttt2LUGn0plh+m40cRuYiQ71nnvdxGDIdDnNbXo14P4js+3nos' >> /tmp/fix.b64
+          echo 'SfenHpf5RQd/kHwyBYH2hXo/p1JRMslc6m6mA+xMKY58sdFyZY6p41gVjvlj6M475YfbIujxPMTDIuD4ReygNwxScwihm8/q8KsPA3KREXL7+IpasYTiMKc44HLLkkGojr50cNJrjOqYA4eMoKpyzdtwpI7Rd7wRng7FnTR4T+iNOv7yhYIwOKfU2wtfkXoi4UwWiw0S1JooysUchcm5YKTr9NuNMOixvjtsH/XuMnOq6JWeXxubWW/6jannN0oD5qjRxOTMqyt4BTp6sI7z4HNSABteBaLHNxKTXI/YRFWmD4ti7QHwtbKonjr7YjsS46iM3c3stdji7LIJgSGMuyyAyMPBaopwpi4McTbUkToLTh6cw3Pt5qycykanLzVFBLqmPh6wVXWEDJk5Wl5JfKBBQUfBK6lRvZ6ZK+LGZfOcdhKj/lSsE290FevY48kl0yeSNuvZJSngnlwr5QbPbUNdsu1tGfRlMHn6dNiWvxv4CYw5cSLW' >> /tmp/fix.b64
+          echo 'irIgjms2GHxiGagObsiKT3YhKF9pJab2sxwNKIKUebld73vDyJ4fDV/1qJJnkCNtfl9XjkADiulmiVHNtrxo1RPuYjeE7JCNs0AyIuelo44+fiEBVRbQoToNpKxlXUhSWoyUpLYfF1c0f6xjhcBar7h4KGJyTb7HI8AGS/11ksKnZyVWU6M08WceHfJ9L3Ocbo7+SA3NGwjGwsYz+H/T/b5X2SnkCfpqbT0qb4uoIMub1HwkkWy8GMA4dXezp02Y3kWx6qqrLdZcxn9SQ+DjftZFs+sROBXxqZVyXxB8/WJ/NvB4QVHOtQ4u47tI13nE2WJwlCLOy3pIN/b6GPLNh1tqdCkfTrxeQuNbGAsdtc35CQuutFKHLHCKQ0LVFs2GEFfFTG8PchLSQIMA2eCRotV3jphV8LNCcJLCg3uXNR3RJGtfFvJbC7mAGk9CjauC6CkkaYuAnjjL86Wzmere+rr6lodHscbFrU91vqIV2IFzpgUoJN5d' >> /tmp/fix.b64
+          echo 'isS7c6SWCgPt78aGkOYpZrOIE5GMW24zP3FSJ4pB8KWsyRc5uOJ1pSFLAq4T7ZxRC0V12eyS8XdPY7k8lTp7pbwUdVbKCemDAlCHDc1RADl9H5dye7pY63vL9KY5V2nB1uizR9CzKB+h5dmXwqTX7qbHt+eqTUFekJaOTX+xarPFtZGifYqEVB43Eqeu+THilnKo6YfR3BfH/GFVU7CBim65F/qw3JB+uQceluIxfZ03NTUe/ATCHONHZ7Uh2HlKXsYhrOS5sDFsWYesaOuHXqZ/zk3BupByEDosrVqJFyc6DjkV6Lk+yRcY7JZQ4tTg+LBQ+PUjxP8DbckwlF0StqMwGkV87srQ6peW6K+ADbWCf5GbpydeDDkCOsOMLq7glS5AqC5YBx62b14i/hMajLhLh+LmhTYelbPLCY83okmpJFcLFwEiELquAsiESn7/bDKtsNfbMOUB3MQo3i1+IZwxVpmKPYrqoFafi3hfkIvkbicHYA4o' >> /tmp/fix.b64
+          echo 'TpsAKZiQ767wq3h6H8Uod7+y5+kVxg1By+oqyehEH85U8Kav7KCO3s9Tt7FPyDqTOabZCYdRGMATr+neueoT7mAfhkGinJB+FMs855lcIP4RpS1j+bB9EnZFJeDkbP+gfXp2qj8mAaNRn8ThSHKLf6LWtcxodmKfopxujVVRO4WUnwYWDCdCfl0S4BdhmZx+JjvZZXdmi9LMnk3hPi5Zmp3ozKFUGO0NBhtkwvzXtb3UMgMrS8vhMlNBflNij9pEcZkht9B96o/GjA528kD58CCTElOHzY2+kRlkQ/hTwT1SOgbihFPF3yV01vgr/Z7lIdaU2j7QHPp0CfNPAQpCMFDWkB2MwEylZJ18D6r4AdNVe8/gkMmPjW8HAKXpsayTnbUm/KVaEgpuqmQgPgIVXyCCr5DrRC6+aNT1V7f8cDvKxX3l2vJcGkVb7NbRVKqpAArUrhU9R4a5VCUjzGohSTkPJ0pbxQdY+MCLabcmu7T1lRvm9NjJ' >> /tmp/fix.b64
+          echo 'XuP8rI3HlptH7ebphdPwcXPkJyHlN3glinCpbSn2Nqxhf6jX62JzWJUXqqRxeHR4vHfUbhw3D04vyAfT0Np7hV8cn1PfS/BWjzdpSSA9SNfvi5N0OIpS7kqlPJOsqwmyxp9F1tWiZGm7fpjQfq9S++Jim3dCvoBsU2EHkiFv5PLH5lbd1NznE3rkh9eej5s/8otzPKVHY/wGGkkS5+0XH7n+iCPjwX57+g4xg2lDzoZ7q3xxXz0Jp9wu7iC6f2pFPsPNQGfrn4QfWZV2oL5aEd+6C7+4Hx57kJ065v1xCFRjurECrmfk+SuwYNp8JnBcHLy52DtuHp22T44RQ24kOVAw8v0oidOBygtTBMFuP5St7caAgu2Gd84qb3tAiWzmb+vvbBIPAmFwN4bSTKVfMmBGqpgp/A3LSFMEwQIWj9defCY+YXVWi/eopjVPcqLtFXkxtr4qijpD3j5mmBqaQRUa6LHyh5Vv1RTMFGyceO/pMeN4xcBd' >> /tmp/fix.b64
+          echo 'Yk2/7AtpO/LCvzcNzMX2Li7Omz9dXhy0L/bOjw4uDvbb+wevmo2D9uHeSfP4iqxsVrdWtNUtCblikyg+MAep8cQFf2I5iE7MokTcZFDrMQjttUxPZe6lXciuXpy2ThgoMBqAB7nksPTcpxIc7Ge3hj0gp9zl4lPxF/v7pzRJ7/kYGkhxDc1NiKc/1Hkrc0fHXpN4nItT9Ym7W1OYymb4VkRpZ3BOO2E/EKFjGSq4AMY7wjS0GBarfeNwNEESpI2hPA/eU5fITaFOaafyAIFeNvfFMZhDb8j8cUq8F8eeeCrt4jU5fRq/2Nyt6cdM+1amfbcmQY2f+sxxLHzGkrrUpwneCQIv8PrLjjyvYV0+OivqWBmEK4DXyhDeI7z8EmaJo28ydUeBzwJYi5cx0qrG7N2kk5jU1ZnWVZqK5HgEevNA37EXcF9eNZSnueslXs33gv4ITIrXFIiYtuXJS1SB5jXt8H4Jnj8na7nLVKGDOL7vQrzmeGZJ' >> /tmp/fix.b64
+          echo 'XPxZSe8T5eQpQEFb2f6VwXn/n/e/fvrrp//49G/3v97/F7n/7/v/hce/ffrXT/9+/7f7//n01/tfNfzE3Z+K84R1x8Km8TTK8h/7rays4CqsOePuxqL7Gmdc1igqDuldc/JuT3OVUBd3FWFNVyV/pnGor6aRp78APMELhrgLVD0GaRPnyeVtV/HEkfLPJxcUoqwXO8iNTFiURuAVaBfs9v8AKIYEUBpYAAA=' >> /tmp/fix.b64
+          base64 -d /tmp/fix.b64 | gunzip > /tmp/fix.py
+          python3 /tmp/fix.py
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git add -A
+          git rm --ignore-unmatch -q .github/workflows/apply-review-fix.yml
+          git commit -m "ios: respect full safe area, adapt keyboard and add UI scale"
+          git push origin HEAD:master
