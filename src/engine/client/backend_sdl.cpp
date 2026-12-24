@@ -1604,13 +1604,15 @@ void CGraphicsBackend_SDL_GL::GetViewportSize(int &w, int &h)
 		SDL_Vulkan_GetDrawableSize(m_pWindow, &w, &h);
 }
 
-void CGraphicsBackend_SDL_GL::GetDisplayCutoutInsets(int &Left, int &Right)
+void CGraphicsBackend_SDL_GL::GetDisplayInsets(int &Left, int &Right, int &Top, int &Bottom)
 {
 #if defined(CONF_PLATFORM_IOS)
-	IosDisplayCutoutInsets(m_pWindow, &Left, &Right);
+	IosDisplayInsets(m_pWindow, &Left, &Right, &Top, &Bottom);
 #else
 	Left = 0;
 	Right = 0;
+	Top = 0;
+	Bottom = 0;
 #endif
 }
 
@@ -1630,6 +1632,15 @@ int CGraphicsBackend_SDL_GL::ScreenKeyboardViewOffset()
 {
 #if defined(CONF_PLATFORM_IOS)
 	return IosKeyboardViewOffset(m_pWindow);
+#else
+	return 0;
+#endif
+}
+
+int CGraphicsBackend_SDL_GL::ScreenKeyboardHeight()
+{
+#if defined(CONF_PLATFORM_IOS)
+	return IosKeyboardHeight(m_pWindow);
 #else
 	return 0;
 #endif

@@ -423,6 +423,10 @@ void CMenus::RenderSettingsVisual(CUIRect MainView)
 	Left.HSplitTop(4.0f, nullptr, &Left);
 
 	Left.HSplitTop(24.0f, &Button, &Left);
+	Ui()->DoScrollbarOption(&g_Config.m_ClUiScale, &g_Config.m_ClUiScale, &Button, Localize("UI scale"), 80, 130, &CUi::ms_LinearScrollbarScale, 0, "%");
+	Left.HSplitTop(4.0f, nullptr, &Left);
+
+	Left.HSplitTop(24.0f, &Button, &Left);
 	if(DoButton_CheckBox(&s_aVisButtons[0], Localize("Enable visual"), g_Config.m_ClVisual, &Button))
 		g_Config.m_ClVisual = g_Config.m_ClVisual ? 0 : 1;
 	Left.HSplitTop(2.0f, nullptr, &Left);

@@ -18,6 +18,16 @@ void CUi::DoPopupMenu(const SPopupMenuId *pId, float X, float Y, float Width, fl
 		X = std::max(X - Width, Margin);
 	if(Y + Height > Screen()->h - Margin)
 		Y = std::max(Y - Height, Margin);
+	// Keep popups above the screen keyboard and below the part of the image that was moved off-screen.
+	if(ScreenKeyboardHeight() > 0.0f || ScreenKeyboardOffset() > 0.0f)
+	{
+		const float Top = ScreenVisibleTop() + Margin;
+		const float Bottom = ScreenVisibleBottom() - Margin;
+		if(Y < Top)
+			Y = Top;
+		if(Height <= Bottom - Top && Y + Height > Bottom)
+			Y = Bottom - Height;
+	}
 
 	m_vPopupMenus.emplace_back();
 	SPopupMenu *pNewMenu = &m_vPopupMenus.back();

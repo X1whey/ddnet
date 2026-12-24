@@ -20,10 +20,12 @@ int main(int argc, char **argv)
 	return SDL_UIKitRunApp(argc, argv, SDL_main);
 }
 
-void IosDisplayCutoutInsets(SDL_Window *pWindow, int *pLeft, int *pRight)
+void IosDisplayInsets(SDL_Window *pWindow, int *pLeft, int *pRight, int *pTop, int *pBottom)
 {
 	*pLeft = 0;
 	*pRight = 0;
+	*pTop = 0;
+	*pBottom = 0;
 
 	SDL_SysWMinfo Info;
 	SDL_VERSION(&Info.version);
@@ -37,16 +39,12 @@ void IosDisplayCutoutInsets(SDL_Window *pWindow, int *pLeft, int *pRight)
 	const UIEdgeInsets Insets = pView.safeAreaInsets;
 	const CGFloat Scale = pView.contentScaleFactor;
 
-	// The same inset is reported for both sides so that content stays centered, but
-	// only the side that the cutout is on actually hides content.
-	if(pUiWindow.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeRight)
-	{
-		*pLeft = std::ceil(Insets.left * Scale);
-	}
-	else
-	{
-		*pRight = std::ceil(Insets.right * Scale);
-	}
+	// Use the full safe area on all sides so the rendered image stays centered
+	// and clear of the cutout, the rounded corners and the home indicator.
+	*pLeft = std::ceil(Insets.left * Scale);
+	*pRight = std::ceil(Insets.right * Scale);
+	*pTop = std::ceil(Insets.top * Scale);
+	*pBottom = std::ceil(Insets.bottom * Scale);
 }
 
 int IosKeyboardViewOffset(SDL_Window *pWindow)
@@ -61,6 +59,45 @@ int IosKeyboardViewOffset(SDL_Window *pWindow)
 	UIView *pView = Info.info.uikit.window.rootViewController.view;
 	const CGFloat Offset = -pView.frame.origin.y;
 	return Offset > 0 ? std::ceil(Offset * pView.contentScaleFactor) : 0;
+}
+
+int IosKeyboardHeight(SDL_Window *pWindow)
+{
+	SDL_SysWMinfo Info;
+	SDL_VERSION(&Info.version);
+	if(SDL_GetWindowWMInfo(pWindow, &Info) != SDL_TRUE)
+	{
+		return 0;
+	}
+
+	UIWindow *pUiWindow = Info.info.uikit.window;
+	UIViewController *pController = pUiWindow.rootViewController;
+	if(pController == nil || ![pController respondsToSelector:NSSelectorFromString(@"keyboardHeight")])
+	{
+		return 0;
+	}
+
+	int Height = 0;
+	@try
+	{
+		id pValue = [pController valueForKey:@"keyboardHeight"];
+		if([pValue isKindOfClass:[NSNumber class]])
+		{
+			Height = [(NSNumber *)pValue intValue];
+		}
+	}
+	@catch(NSException *pException)
+	{
+		(void)pException;
+		Height = 0;
+	}
+	if(Height <= 0)
+	{
+		return 0;
+	}
+
+	UIView *pView = pController.view;
+	return (int)std::ceil(Height * pView.contentScaleFactor);
 }
 
 void IosHapticImpact()

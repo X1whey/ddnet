@@ -1179,7 +1179,10 @@ void CGameConsole::OnRender()
 	CUIRect Screen = *Ui()->Screen();
 	CInstance *pConsole = CurrentConsole();
 
-	const float MaxConsoleHeight = Screen.h * 3 / 5.0f;
+	// Fit the whole console above the iOS screen keyboard so the input, hints and top buttons stay visible.
+	const float KeyboardHeight = Ui()->ScreenKeyboardHeight();
+	const float VisibleConsoleHeight = std::max(Screen.h * 0.25f, Screen.h - KeyboardHeight - 2.0f);
+	const float MaxConsoleHeight = std::min(Screen.h * 3 / 5.0f, VisibleConsoleHeight);
 	float Progress = (Client()->GlobalTime() - m_StateChangeStart) / (m_StateChangeEnd - m_StateChangeStart);
 
 	dbg_assert(Progress >= 0.0f, "Invalid Progress: %f", Progress);

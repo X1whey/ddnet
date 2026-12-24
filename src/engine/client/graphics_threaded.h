@@ -704,12 +704,13 @@ public:
 	// returns true, if the video mode changed
 	virtual bool ResizeWindow(int w, int h, int RefreshRate) = 0;
 	virtual void GetViewportSize(int &w, int &h) = 0;
-	// Insets of the drawable area which are covered by the cutout of the display,
-	// in pixels. Only determined on iOS, zero on all other platforms.
-	virtual void GetDisplayCutoutInsets(int &Left, int &Right) = 0;
+	// Insets of the drawable area which are covered by the cutout, rounded corners
+	// or home indicator, in pixels. Only determined on iOS, zero on all other platforms.
+	virtual void GetDisplayInsets(int &Left, int &Right, int &Top, int &Bottom) = 0;
 	virtual void NotifyWindow() = 0;
 	virtual bool IsScreenKeyboardShown() = 0;
 	virtual int ScreenKeyboardViewOffset() = 0;
+	virtual int ScreenKeyboardHeight() = 0;
 
 	virtual void WindowDestroyNtf(uint32_t WindowId) = 0;
 	virtual void WindowCreateNtf(uint32_t WindowId) = 0;
@@ -1213,6 +1214,7 @@ public:
 	void UpdateViewport(int X, int Y, int W, int H, bool ByResize) override;
 	bool IsScreenKeyboardShown() override;
 	int ScreenKeyboardViewOffset() override;
+	int ScreenKeyboardHeight() override;
 
 	void AddWindowResizeListener(WINDOW_RESIZE_FUNC pFunc) override;
 	void AddWindowPropChangeListener(WINDOW_PROPS_CHANGED_FUNC pFunc) override;

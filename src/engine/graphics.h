@@ -243,6 +243,7 @@ protected:
 	int m_ScreenWidth;
 	int m_ScreenHeight;
 	int m_ViewportX = 0;
+	int m_ViewportY = 0;
 	int m_DrawableWidth;
 	int m_DrawableHeight;
 	int m_ScreenRefreshRate;
@@ -289,8 +290,11 @@ public:
 	vec2 DrawableSize() const { return vec2(m_DrawableWidth, m_DrawableHeight); }
 
 	// Distance of the rendered image from the left edge of the drawable area, in the
-	// same units as ScreenWidth(). The image is always aligned to the top edge.
+	// same units as ScreenWidth().
 	int ViewportX() const { return m_ViewportX; }
+	// Distance of the rendered image from the top edge of the drawable area, in the
+	// same units as ScreenHeight().
+	int ViewportY() const { return m_ViewportY; }
 
 	virtual void WarnPngliteIncompatibleImages(bool Warn) = 0;
 	virtual void SetWindowParams(int FullscreenMode, bool IsBorderless) = 0;
@@ -307,6 +311,8 @@ public:
 	virtual bool IsScreenKeyboardShown() = 0;
 	// Number of pixels by which the system moved the image up out of the screen to keep the text input above the screen keyboard.
 	virtual int ScreenKeyboardViewOffset() = 0;
+	// Height of the screen keyboard in pixels, or 0 if it is not shown.
+	virtual int ScreenKeyboardHeight() = 0;
 
 	/**
 	 * Listens to a resize event of the canvas, which is usually caused by a window resize.

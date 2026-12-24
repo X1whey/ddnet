@@ -264,10 +264,11 @@ public:
 	void SetWindowGrab(bool Grab) override;
 	bool ResizeWindow(int w, int h, int RefreshRate) override;
 	void GetViewportSize(int &w, int &h) override;
-	void GetDisplayCutoutInsets(int &Left, int &Right) override;
+	void GetDisplayInsets(int &Left, int &Right, int &Top, int &Bottom) override;
 	void NotifyWindow() override;
 	bool IsScreenKeyboardShown() override;
 	int ScreenKeyboardViewOffset() override;
+	int ScreenKeyboardHeight() override;
 
 	void WindowDestroyNtf(uint32_t WindowId) override;
 	void WindowCreateNtf(uint32_t WindowId) override;

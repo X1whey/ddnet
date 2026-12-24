@@ -1198,6 +1198,19 @@ void CChat::OnRender()
 	float x = 5.0f;
 	float y = 300.0f - 20.0f * FontSize() / 6.0f;
 	float ScaledFontSize = FontSize() * (8.0f / 6.0f);
+	// Keep the chat input above the screen keyboard, even when the chat is placed near the bottom.
+	if(m_Mode != MODE_NONE)
+	{
+		const float ScreenHeight = std::max(1.0f, Ui()->Screen()->h);
+		const float KeyboardHeight = Ui()->ScreenKeyboardHeight() * Height / ScreenHeight;
+		if(KeyboardHeight > 0.0f)
+		{
+			const float InputHeight = 2.25f * ScaledFontSize;
+			const float MaxY = std::max(0.0f, Height - KeyboardHeight - InputHeight - 2.0f);
+			if(y > MaxY)
+				y = MaxY;
+		}
+	}
 	if(m_Mode != MODE_NONE)
 	{
 		// render chat input

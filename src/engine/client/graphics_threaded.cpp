@@ -2148,11 +2148,13 @@ int CGraphics_Threaded::IssueInit()
 
 void CGraphics_Threaded::AdjustViewport(bool SendViewportChangeToBackend)
 {
-	// exclude the area covered by the display cutout, as nothing rendered there is visible
-	int InsetLeft, InsetRight;
-	m_pBackend->GetDisplayCutoutInsets(InsetLeft, InsetRight);
+	// exclude the display cutout, rounded corners and home indicator, as nothing rendered there is visible
+	int InsetLeft, InsetRight, InsetTop, InsetBottom;
+	m_pBackend->GetDisplayInsets(InsetLeft, InsetRight, InsetTop, InsetBottom);
 	m_ViewportX = InsetLeft;
+	m_ViewportY = InsetTop;
 	m_ScreenWidth = m_DrawableWidth - InsetLeft - InsetRight;
+	m_ScreenHeight = m_DrawableHeight - InsetTop - InsetBottom;
 
 	// adjust the viewport to only allow certain aspect ratios
 	// keep this in sync with backend_vulkan GetSwapImageSize's check
@@ -2166,9 +2168,9 @@ void CGraphics_Threaded::AdjustViewport(bool SendViewportChangeToBackend)
 		m_IsForcedViewport = false;
 	}
 
-	if(SendViewportChangeToBackend && (m_ScreenWidth != m_DrawableWidth || m_ScreenHeight != m_DrawableHeight))
+	if(SendViewportChangeToBackend && (m_ViewportX != 0 || m_ViewportY != 0 || m_ScreenWidth != m_DrawableWidth || m_ScreenHeight != m_DrawableHeight))
 	{
-		UpdateViewport(m_ViewportX, 0, m_ScreenWidth, m_ScreenHeight, true);
+		UpdateViewport(m_ViewportX, m_ViewportY, m_ScreenWidth, m_ScreenHeight, true);
 	}
 }
 
@@ -2598,7 +2600,7 @@ void CGraphics_Threaded::GotResized(int w, int h, int RefreshRate)
 			PropChangedListener();
 	}
 
-	UpdateViewport(m_ViewportX, 0, m_ScreenWidth, m_ScreenHeight, true);
+	UpdateViewport(m_ViewportX, m_ViewportY, m_ScreenWidth, m_ScreenHeight, true);
 
 	// kick the command buffer and wait
 	KickCommandBuffer();
@@ -2614,6 +2616,11 @@ void CGraphics_Threaded::GotResized(int w, int h, int RefreshRate)
 int CGraphics_Threaded::ScreenKeyboardViewOffset()
 {
 	return m_pBackend->ScreenKeyboardViewOffset();
+}
+
+int CGraphics_Threaded::ScreenKeyboardHeight()
+{
+	return m_pBackend->ScreenKeyboardHeight();
 }
 
 bool CGraphics_Threaded::IsScreenKeyboardShown()
@@ -2739,9 +2746,11 @@ void CGraphics_Threaded::Swap()
 #if defined(CONF_PLATFORM_IOS)
 	// Rotating the device by 180 degrees moves the cutout to the other side without
 	// changing the window size, which would not cause a resize event.
-	int InsetLeft, InsetRight;
-	m_pBackend->GetDisplayCutoutInsets(InsetLeft, InsetRight);
-	if(InsetLeft != m_ViewportX || m_DrawableWidth - InsetLeft - InsetRight != m_ScreenWidth)
+	int InsetLeft, InsetRight, InsetTop, InsetBottom;
+	m_pBackend->GetDisplayInsets(InsetLeft, InsetRight, InsetTop, InsetBottom);
+	if(InsetLeft != m_ViewportX || InsetTop != m_ViewportY ||
+		m_DrawableWidth - InsetLeft - InsetRight != m_ScreenWidth ||
+		m_DrawableHeight - InsetTop - InsetBottom != m_ScreenHeight)
 	{
 		GotResized(g_Config.m_GfxScreenWidth, g_Config.m_GfxScreenHeight, -1);
 	}
